@@ -1,6 +1,8 @@
 <?php
 
 use App\Http\Controllers\AuthController;
+use App\Http\Controllers\StudentLessonController;
+use App\Http\Controllers\StudentLessonNoteController;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
 use App\Http\Controllers\WakaTimeController;
@@ -9,6 +11,14 @@ Route::inertia('/', 'welcome/index')->name('home');
 
 Route::middleware(['auth', 'verified'])->group(function () {
     Route::inertia('dashboard', 'dashboard')->name('dashboard');
+    Route::get('courses/{course}/learn/{concept}', [StudentLessonController::class, 'show'])
+        ->name('courses.learn.concepts.show');
+    Route::post('lessons/{lesson}/notes', [StudentLessonNoteController::class, 'store'])
+        ->name('lessons.notes.store');
+    Route::put('lesson-notes/{lessonNote}', [StudentLessonNoteController::class, 'update'])
+        ->name('lesson-notes.update');
+    Route::delete('lesson-notes/{lessonNote}', [StudentLessonNoteController::class, 'destroy'])
+        ->name('lesson-notes.destroy');
 });
 
 

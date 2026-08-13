@@ -11,7 +11,7 @@ import ConceptModal from './partials/roadmap/ConceptModal';
 import ConceptsRoadmap from './partials/roadmap/ConceptsRoadmap';
 import RoadmapBackground from './partials/roadmap/RoadmapBackground';
 import RoadmapTopBar from './partials/roadmap/RoadmapTopBar';
-import { emptyConceptForm } from './partials/roadmap/conceptHelpers';
+import { emptyConceptForm, getRandomIconKey } from './partials/roadmap/conceptHelpers';
 
 export default function CourseDetails({ course }) {
     const concepts = course?.concepts ?? [];
@@ -20,7 +20,7 @@ export default function CourseDetails({ course }) {
     const [conceptForm, setConceptForm] = useState(emptyConceptForm);
 
     const handleAddConcept = () => {
-        setConceptForm(emptyConceptForm);
+        setConceptForm({ ...emptyConceptForm, emoji: getRandomIconKey() });
         setSelectedConcept(null);
         setIsConceptModalOpen(true);
     };
@@ -48,11 +48,14 @@ export default function CourseDetails({ course }) {
         router.visit(editConceptRoute(concept).url);
     };
 
-    const handleSubmitConcept = (event) => {
-        event.preventDefault();
+    const handleSubmitConcept = (e) => {
+        if (e && typeof e.preventDefault === 'function') {
+            e.preventDefault();
+        }
         if (!selectedConcept) {
             router.post(storeConceptRoute(course.id).url, conceptForm, {
                 preserveScroll: true,
+                preserveState: true,
                 onSuccess: () => {
                     setIsConceptModalOpen(false);
                     setConceptForm(emptyConceptForm);
@@ -62,6 +65,7 @@ export default function CourseDetails({ course }) {
         } else {
             router.put(updateConceptRoute({ course, concept: selectedConcept }).url, conceptForm, {
                 preserveScroll: true,
+                preserveState: true,
                 onSuccess: () => {
                     setIsConceptModalOpen(false);
                     setConceptForm(emptyConceptForm);

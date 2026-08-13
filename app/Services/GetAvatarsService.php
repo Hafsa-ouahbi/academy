@@ -30,7 +30,7 @@ class GetAvatarsService
             return false;
         }
         if ($avatar) {
-            Storage::disk("public")->put("/img/avatars/" . $url, base64_decode($avatar));
+            Storage::disk("public")->put("img/profile/" . ltrim($url, '/'), base64_decode($avatar));
             return true;
         }
         return false;

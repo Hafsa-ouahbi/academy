@@ -1,4 +1,5 @@
-import { Plus, Save, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { ChevronDown, Plus, Save, X } from 'lucide-react';
 import { TransText } from '@/components/TransText';
 import { Button } from '@/components/ui/button';
 import {
@@ -14,8 +15,11 @@ import { Label } from '@/components/ui/label';
 import {
     DESC_MAX,
     EMOJI_MAX,
+    ICON_KEYS,
+    ICON_MAP,
     NAME_MAX,
     TYPE_MAX,
+    getRandomIconKey,
     isNearLimit,
 } from './conceptHelpers';
 
@@ -28,17 +32,40 @@ export default function ConceptModal({
     onSubmit,
     isEditing = false,
 }) {
+    const [isPickerOpen, setIsPickerOpen] = useState(false);
+    const pickerRef = useRef(null);
+
+    // Auto-select a random icon key when creating a new concept if no icon is set
+    useEffect(() => {
+        if (open && !isEditing && !form.emoji) {
+            setForm((prev) => ({ ...prev, emoji: getRandomIconKey() }));
+        }
+    }, [open, isEditing]);
+
+    // Close popover when clicking outside
+    useEffect(() => {
+        function handleClickOutside(e) {
+            if (pickerRef.current && !pickerRef.current.contains(e.target)) {
+                setIsPickerOpen(false);
+            }
+        }
+        document.addEventListener('mousedown', handleClickOutside);
+        return () => document.removeEventListener('mousedown', handleClickOutside);
+    }, []);
 
     const update = (field) => (e) =>
         setForm((prev) => ({ ...prev, [field]: e.target.value }));
 
     const isOverLimit =
         form.title.length > NAME_MAX ||
-        form.emoji.length > EMOJI_MAX ||
+        (form.emoji && form.emoji.length > EMOJI_MAX) ||
         form.description.length > DESC_MAX ||
         form.type.length > TYPE_MAX;
 
     const isDisabled = !form.title.trim() || isOverLimit;
+
+    // Resolve currently selected icon component
+    const SelectedIconComponent = ICON_MAP[form.emoji] || null;
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
@@ -76,7 +103,8 @@ export default function ConceptModal({
                     </DialogDescription>
                 </DialogHeader>
 
-                <form onSubmit={onSubmit} className="space-y-4">
+                {/* Non-form div container to completely eliminate native browser form submission */}
+                <div className="space-y-4">
                     <div className="grid gap-4 sm:grid-cols-[1fr_auto]">
                         <Field
                             label={
@@ -98,23 +126,71 @@ export default function ConceptModal({
                             />
                         </Field>
 
+                        {/* Interactive Yellow SVG Icon Picker Field */}
                         <Field
                             label={
-                                <TransText en="Emoji" fr="Emoji" ar="Emoji" />
-                            }
-                            counter={
-                                <CharCounter
-                                    current={form.emoji.length}
-                                    max={EMOJI_MAX}
-                                />
+                                <TransText en="Icon" fr="Icon" ar="Icon" />
                             }
                         >
-                            <Input
-                                value={form.emoji}
-                                onChange={update('emoji')}
-                                placeholder="🚀"
-                                className="w-20 text-center text-lg"
-                            />
+                            <div className="relative" ref={pickerRef}>
+                                <button
+                                    type="button"
+                                    onClick={() => setIsPickerOpen((prev) => !prev)}
+                                    className="flex h-9 w-20 cursor-pointer items-center justify-between rounded-md border border-input bg-card px-3 text-sm shadow-xs transition-colors hover:border-alpha focus:outline-none focus:ring-2 focus:ring-alpha/40"
+                                >
+                                    <span className="flex items-center gap-1.5">
+                                        {SelectedIconComponent ? (
+                                            <SelectedIconComponent className="size-5 text-alpha" />
+                                        ) : (
+                                            <span className="text-base">{form.emoji || '🚀'}</span>
+                                        )}
+                                    </span>
+                                    <ChevronDown
+                                        className="size-3.5 text-muted-foreground transition-transform duration-200"
+                                        style={{ transform: isPickerOpen ? 'rotate(180deg)' : 'none' }}
+                                    />
+                                </button>
+
+                                {/* Popover Grid of Yellow SVG Tech Icons */}
+                                {isPickerOpen && (
+                                    <div className="absolute right-0 top-full z-50 mt-2 w-64 rounded-xl border border-border bg-card p-3 shadow-xl backdrop-blur-md">
+                                        <div className="mb-2.5 flex items-center justify-between border-b border-border/60 pb-1.5">
+                                            <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                                                Select Tech Icon
+                                            </span>
+                                            <span className="text-[10px] text-muted-foreground">
+                                                {ICON_KEYS.length} available
+                                            </span>
+                                        </div>
+
+                                        <div className="grid grid-cols-5 gap-1.5 max-h-48 overflow-y-auto p-0.5">
+                                            {ICON_KEYS.map((key) => {
+                                                const IconComp = ICON_MAP[key];
+                                                const isSelected = form.emoji === key;
+
+                                                return (
+                                                    <button
+                                                        key={key}
+                                                        type="button"
+                                                        onClick={() => {
+                                                            setForm((prev) => ({ ...prev, emoji: key }));
+                                                            setIsPickerOpen(false);
+                                                        }}
+                                                        className={`flex size-10 items-center justify-center rounded-lg border transition-all duration-150 hover:scale-110 ${
+                                                            isSelected
+                                                                ? 'border-alpha bg-alpha/15 text-alpha ring-2 ring-alpha/40 shadow-xs'
+                                                                : 'border-border/60 bg-background/50 text-muted-foreground hover:border-alpha/60 hover:text-foreground'
+                                                        }`}
+                                                        title={key}
+                                                    >
+                                                        <IconComp className="size-5 text-alpha" />
+                                                    </button>
+                                                );
+                                            })}
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
                         </Field>
                     </div>
 
@@ -169,7 +245,8 @@ export default function ConceptModal({
                             <TransText en="Cancel" fr="Cancel" ar="Cancel" />
                         </Button>
                         <Button
-                            type="submit"
+                            type="button"
+                            onClick={onSubmit}
                             disabled={isDisabled}
                             className="bg-alpha"
                         >
@@ -189,7 +266,7 @@ export default function ConceptModal({
                             )}
                         </Button>
                     </DialogFooter>
-                </form>
+                </div>
             </DialogContent>
         </Dialog>
     );

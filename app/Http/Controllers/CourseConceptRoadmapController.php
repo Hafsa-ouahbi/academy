@@ -40,7 +40,7 @@ class CourseConceptRoadmapController extends Controller
 
         $validated = $request->validate([
             'title'       => ['required', 'string', 'max:50'],
-            'emoji'       => ['nullable', 'string', 'max:4'],
+            'emoji'       => ['nullable', 'string', 'max:50'],
             'description' => ['nullable', 'string', 'max:500'],
             'type'        => ['nullable', 'string', 'max:30'],
         ]);
@@ -64,7 +64,7 @@ class CourseConceptRoadmapController extends Controller
 
         Concept::create($data);
 
-        return redirect()->route('courses.concepts-roadmap.show', $course);
+        return redirect()->back();
     }
 
     public function updateConcept(Request $request, Course $course, Concept $concept): RedirectResponse
@@ -75,7 +75,7 @@ class CourseConceptRoadmapController extends Controller
 
         $validated = $request->validate([
             'title'       => ['required', 'string', 'max:50'],
-            'emoji'       => ['nullable', 'string', 'max:4'],
+            'emoji'       => ['nullable', 'string', 'max:50'],
             'description' => ['nullable', 'string', 'max:500'],
             'type'        => ['nullable', 'string', 'max:30'],
         ]);
@@ -95,7 +95,7 @@ class CourseConceptRoadmapController extends Controller
 
         $concept->update($data);
 
-        return redirect()->route('courses.concepts-roadmap.show', $course);
+        return redirect()->back();
     }
 
     public function destroyConcept(Request $request, Course $course, Concept $concept): RedirectResponse
@@ -106,7 +106,7 @@ class CourseConceptRoadmapController extends Controller
 
         $concept->delete();
 
-        return redirect()->route('courses.concepts-roadmap.show', $course);
+        return redirect()->back();
     }
 
     private function ensureCanManageCourses(Request $request): void

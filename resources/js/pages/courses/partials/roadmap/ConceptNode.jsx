@@ -1,6 +1,7 @@
 import { motion, AnimatePresence } from 'framer-motion';
 import { Pencil, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { getConceptIconComponent } from './conceptHelpers';
 
 export default function ConceptNode({
     concept,
@@ -11,6 +12,8 @@ export default function ConceptNode({
     onDelete,
     index = 0,
 }) {
+    const IconComponent = getConceptIconComponent(concept.emoji, concept, index);
+
     return (
         /*
          * Outer div: handles absolute positioning via CSS transforms only.
@@ -78,7 +81,7 @@ export default function ConceptNode({
                     type="button"
                     data-concept-node="true"
                     onClick={onSelect}
-                    className={`relative flex size-[66px] cursor-pointer items-center justify-center rounded-full border-2 bg-card/95 text-2xl shadow-[0_10px_28px_rgba(0,0,0,0.28),0_0_0_6px_rgba(255,204,0,0.035)] backdrop-blur transition-colors duration-200 hover:border-alpha/70 ${
+                    className={`relative flex size-[66px] cursor-pointer items-center justify-center rounded-full border-2 bg-card/95 shadow-[0_10px_28px_rgba(0,0,0,0.28),0_0_0_6px_rgba(255,204,0,0.035)] backdrop-blur transition-colors duration-200 hover:border-alpha/70 ${
                         selected
                             ? 'border-alpha ring-4 ring-alpha/20'
                             : 'border-border'
@@ -91,7 +94,7 @@ export default function ConceptNode({
                     whileTap={{ scale: 0.93 }}
                     transition={{ type: 'spring', stiffness: 400, damping: 18 }}
                 >
-                    <span aria-hidden="true">{concept.emoji || '📚'}</span>
+                    <IconComponent className="size-7 text-alpha stroke-[1.75] transition-transform duration-200 group-hover:scale-110" />
                 </motion.button>
 
                 {/* Title */}
