@@ -151,19 +151,19 @@ export default function ConceptModal({
                                     />
                                 </button>
 
-                                {/* Popover Grid of Yellow SVG Tech Icons */}
+                                 {/* Popover Grid of Categorized Yellow SVG Icons */}
                                 {isPickerOpen && (
-                                    <div className="absolute right-0 top-full z-50 mt-2 w-64 rounded-xl border border-border bg-card p-3 shadow-xl backdrop-blur-md">
+                                    <div className="absolute right-0 top-full z-50 mt-2 w-72 sm:w-[320px] rounded-xl border border-border bg-card p-3 shadow-xl backdrop-blur-md overflow-x-hidden box-border">
                                         <div className="mb-2.5 flex items-center justify-between border-b border-border/60 pb-1.5">
                                             <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
-                                                Select Tech Icon
+                                                Select Concept Icon
                                             </span>
                                             <span className="text-[10px] text-muted-foreground">
                                                 {ICON_KEYS.length} available
                                             </span>
                                         </div>
 
-                                        <div className="grid grid-cols-5 gap-1.5 max-h-48 overflow-y-auto p-0.5">
+                                        <div className="grid grid-cols-6 gap-1.5 max-h-64 overflow-x-hidden overflow-y-auto box-border p-1">
                                             {ICON_KEYS.map((key) => {
                                                 const IconComp = ICON_MAP[key];
                                                 const isSelected = form.emoji === key;
@@ -176,14 +176,14 @@ export default function ConceptModal({
                                                             setForm((prev) => ({ ...prev, emoji: key }));
                                                             setIsPickerOpen(false);
                                                         }}
-                                                        className={`flex size-10 items-center justify-center rounded-lg border transition-all duration-150 hover:scale-110 ${
+                                                        className={`flex size-9 shrink-0 items-center justify-center rounded-lg border transition-all duration-150 hover:scale-105 ${
                                                             isSelected
                                                                 ? 'border-alpha bg-alpha/15 text-alpha ring-2 ring-alpha/40 shadow-xs'
                                                                 : 'border-border/60 bg-background/50 text-muted-foreground hover:border-alpha/60 hover:text-foreground'
                                                         }`}
                                                         title={key}
                                                     >
-                                                        <IconComp className="size-5 text-alpha" />
+                                                        <IconComp className="size-4.5 text-alpha" />
                                                     </button>
                                                 );
                                             })}
