@@ -8,6 +8,7 @@ import {
 } from '@/routes/courses/concepts-roadmap/concepts';
 import { edit as editConceptRoute } from '@/routes/concept';
 import ConceptModal from './partials/roadmap/ConceptModal';
+import DeleteConceptModal from './partials/roadmap/DeleteConceptModal';
 import ConceptsRoadmap from './partials/roadmap/ConceptsRoadmap';
 import RoadmapBackground from './partials/roadmap/RoadmapBackground';
 import RoadmapTopBar from './partials/roadmap/RoadmapTopBar';
@@ -18,6 +19,9 @@ export default function CourseDetails({ course }) {
     const [selectedConcept, setSelectedConcept] = useState(null);
     const [isConceptModalOpen, setIsConceptModalOpen] = useState(false);
     const [conceptForm, setConceptForm] = useState(emptyConceptForm);
+
+    const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
+    const [conceptToDelete, setConceptToDelete] = useState(null);
 
     const handleAddConcept = () => {
         setConceptForm({ ...emptyConceptForm, emoji: getRandomIconKey() });
@@ -36,11 +40,23 @@ export default function CourseDetails({ course }) {
         setIsConceptModalOpen(true);
     };
 
-    const handleDeleteConcept = (concept) => {
-        if (!window.confirm(`Delete "${concept.title}"?`)) return;
-        router.delete(destroyConceptRoute({ course, concept }).url, {
+    const handleRequestDeleteConcept = (concept) => {
+        setConceptToDelete(concept);
+        setIsDeleteModalOpen(true);
+    };
+
+    const handleConfirmDeleteConcept = () => {
+        if (!conceptToDelete) return;
+        router.delete(destroyConceptRoute({ course, concept: conceptToDelete }).url, {
             preserveScroll: true,
-            onSuccess: () => setSelectedConcept(null),
+            preserveState: true,
+            onSuccess: () => {
+                setIsDeleteModalOpen(false);
+                if (selectedConcept?.id === conceptToDelete.id) {
+                    setSelectedConcept(null);
+                }
+                setConceptToDelete(null);
+            },
         });
     };
 
@@ -113,7 +129,7 @@ export default function CourseDetails({ course }) {
                         onSelectConcept={openConceptBuilder}
                         onAddConcept={handleAddConcept}
                         onEditConcept={handleEditConcept}
-                        onDeleteConcept={handleDeleteConcept}
+                        onDeleteConcept={handleRequestDeleteConcept}
                     />
                 </div>
 
@@ -125,6 +141,13 @@ export default function CourseDetails({ course }) {
                     setForm={setConceptForm}
                     onSubmit={handleSubmitConcept}
                     isEditing={Boolean(selectedConcept)}
+                />
+
+                <DeleteConceptModal
+                    open={isDeleteModalOpen}
+                    onOpenChange={setIsDeleteModalOpen}
+                    concept={conceptToDelete}
+                    onConfirm={handleConfirmDeleteConcept}
                 />
             </div>
         </AppSidebarLayout>
