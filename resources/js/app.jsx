@@ -30,13 +30,13 @@ createInertiaApp({
   withApp(app) {
     return (
       <AppContextProvider>
-      <TooltipProvider delayDuration={0}>
-        {app}
-        <Toaster />
-      </TooltipProvider>
+        <TooltipProvider delayDuration={0}>
+          {app}
+          <Toaster />
+        </TooltipProvider>
       </AppContextProvider>
 
-      )
+    )
 
       ;
 
