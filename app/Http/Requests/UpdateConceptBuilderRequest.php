@@ -77,7 +77,7 @@ class UpdateConceptBuilderRequest extends FormRequest
 
     private function userHasAnyRole(User $user, array $allowedRoles): bool
     {
-        return $user->Roles()->whereIn('role', $allowedRoles)->exists();
+        return $user->hasAnyRole($allowedRoles);
     }
 
     private function isSafeResourceUrl(string $url): bool

@@ -2,11 +2,10 @@
 
 namespace App\Services;
 
-use App\Models\Classes;
+use App\Models\Central\Formation;
 use App\Models\ClassroomRecording;
 use App\Models\ClassroomRecordingProgress;
 use App\Models\ClassroomSession;
-use App\Models\Role;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\UploadedFile;
@@ -23,7 +22,7 @@ class ClassroomRecordingService
     /**
      * @return array<int, array<string, mixed>>
      */
-    public function forClass(Classes $class, User $user): array
+    public function forClass(Formation $class, User $user): array
     {
         if (! $this->canViewClassRecordings($class, $user)) {
             return [];
@@ -48,7 +47,7 @@ class ClassroomRecordingService
     /**
      * @param array<string, mixed> $data
      */
-    public function createUploadedForClass(Classes $class, User $user, UploadedFile $video, array $data): ClassroomRecording
+    public function createUploadedForClass(Formation $class, User $user, UploadedFile $video, array $data): ClassroomRecording
     {
         $path = sprintf(
             'classroom/recordings/%d/%s.mp4',
@@ -93,7 +92,7 @@ class ClassroomRecordingService
         }
     }
 
-    public function canUploadForClass(Classes $class, User $user): bool
+    public function canUploadForClass(Formation $class, User $user): bool
     {
         return $this->canManageClassRecordings($class, $user);
     }
@@ -173,15 +172,12 @@ class ClassroomRecordingService
      */
     public function liveStreamForUser(User $user): ?array
     {
-        $classes = Classes::query()
-            ->when(! $this->isAdminUser($user), function (Builder $query) use ($user): void {
-                $query->whereHas('User', function (Builder $classUserQuery) use ($user): void {
-                    $classUserQuery->where('users.id', $user->id);
-                });
+        $classes = Formation::cachedList()
+            ->when(! $this->isAdminUser($user), function ($formations) use ($user) {
+                return $formations->filter(fn (Formation $class): bool => $this->isAssignedToClass($class, $user));
             })
-            ->latest('updated_at')
-            ->latest('id')
-            ->get();
+            ->sortByDesc('id')
+            ->values();
 
         foreach ($classes as $class) {
             $liveStatus = Cache::get($this->classroomLiveCacheKey($class), false);
@@ -269,7 +265,7 @@ class ClassroomRecordingService
         return $payload;
     }
 
-    private function generateThumbnail(Classes $class, string $videoPath): ?string
+    private function generateThumbnail(Formation $class, string $videoPath): ?string
     {
         $ffmpegPath = trim((string) env('FFMPEG_PATH', 'ffmpeg'));
 
@@ -349,48 +345,30 @@ class ClassroomRecordingService
         return Storage::disk('public')->url($thumbnailPath);
     }
 
-    private function canViewClassRecordings(Classes $class, User $user): bool
+    private function canViewClassRecordings(Formation $class, User $user): bool
     {
         return $this->isAdminUser($user) || $this->isAssignedToClass($class, $user);
     }
 
-    private function canManageClassRecordings(Classes $class, User $user): bool
+    private function canManageClassRecordings(Formation $class, User $user): bool
     {
         return $this->isAdminUser($user) || $this->isAssignedCoachToClass($class, $user);
     }
 
     private function isAdminUser(User $user): bool
     {
-        return $this->hasRole($user, ['admin']);
+        return $user->hasAnyRole(['admin', 'super_admin']);
     }
 
-    /**
-     * @param array<int, string> $roles
-     */
-    private function hasRole(User $user, array $roles): bool
+    private function isAssignedToClass(Formation $class, User $user): bool
     {
-        return $user->Roles()->whereIn('role', $roles)->exists();
+        return (int) $user->formation_id === (int) $class->id
+            || (string) $class->user_id === (string) $user->id;
     }
 
-    private function isAssignedToClass(Classes $class, User $user): bool
+    private function isAssignedCoachToClass(Formation $class, User $user): bool
     {
-        return $class->User()
-            ->where('users.id', $user->id)
-            ->exists();
-    }
-
-    private function isAssignedCoachToClass(Classes $class, User $user): bool
-    {
-        $coachRoleId = Role::where('role', 'coach')->value('id');
-
-        if (! $coachRoleId) {
-            return false;
-        }
-
-        return $class->User()
-            ->where('users.id', $user->id)
-            ->wherePivot('role_id', $coachRoleId)
-            ->exists();
+        return (string) $class->user_id === (string) $user->id;
     }
 
     private function isLiveCacheValue(mixed $value): bool
@@ -413,17 +391,17 @@ class ClassroomRecordingService
             : null;
     }
 
-    private function classroomLiveCacheKey(Classes $class): string
+    private function classroomLiveCacheKey(Formation $class): string
     {
         return 'classroom_session_live_'.$class->id;
     }
 
-    private function classroomRoomName(Classes $class): string
+    private function classroomRoomName(Formation $class): string
     {
         return 'academy-class-'.$class->id;
     }
 
-    private function classTitle(Classes $class): string
+    private function classTitle(Formation $class): string
     {
         return trim(implode(' ', array_filter([
             $class->type,
@@ -432,18 +410,9 @@ class ClassroomRecordingService
         ])));
     }
 
-    private function lastCoachForClass(Classes $class): ?User
+    private function lastCoachForClass(Formation $class): ?User
     {
-        $coachRoleId = Role::where('role', 'coach')->value('id');
-
-        if (! $coachRoleId) {
-            return null;
-        }
-
-        return $class->User()
-            ->wherePivot('role_id', $coachRoleId)
-            ->orderByPivot('created_at', 'desc')
-            ->first();
+        return $class->coach;
     }
 
     private function avatarUrl(?string $avatar): ?string
@@ -476,7 +445,7 @@ class ClassroomRecordingService
     /**
      * @return array<string, mixed>
      */
-    private function liveStreamPayload(Classes $class, mixed $liveStatus): array
+    private function liveStreamPayload(Formation $class, mixed $liveStatus): array
     {
         $roomName = $this->classroomRoomName($class);
         $session = ClassroomSession::query()

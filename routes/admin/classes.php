@@ -2,7 +2,6 @@
 
 use App\Http\Controllers\ClassController;
 use App\Http\Controllers\ClassroomRecordingController;
-use App\Http\Controllers\GetClassesDataController;
 use Illuminate\Support\Facades\Route;
 
 Route::middleware(['auth',])->group(function () {
@@ -32,6 +31,4 @@ Route::middleware(['auth',])->group(function () {
         ->name('classroom.sessions.heartbeat');
     Route::post('/classroom/sessions/{id}/participants/{participant}/screen-share', [ClassController::class, 'updateClassroomParticipantScreenShare'])
         ->name('classroom.sessions.participants.screen-share');
-    Route::get('/getclass', [GetClassesDataController::class, 'getClasses'])
-        ->middleware('role:admin');
 });

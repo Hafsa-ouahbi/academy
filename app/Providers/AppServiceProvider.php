@@ -33,6 +33,9 @@ class AppServiceProvider extends ServiceProvider
     {
         Date::use(CarbonImmutable::class);
 
+        // A central user is read-only. Do not rehash its password on login.
+        config(['hashing.rehash_on_login' => false]);
+
         DB::prohibitDestructiveCommands(
             app()->isProduction(),
         );

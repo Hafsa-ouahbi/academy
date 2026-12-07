@@ -2,8 +2,8 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Central\Formation;
 use App\Models\ClassroomRecording;
-use App\Models\Classes;
 use App\Models\User;
 use App\Services\ClassroomRecordingService;
 use Illuminate\Database\Eloquent\Builder;
@@ -39,7 +39,7 @@ class ClassroomRecordingController extends Controller
 
     public function upload(
         Request $request,
-        Classes $class,
+        Formation $class,
         ClassroomRecordingService $recordingService,
     ): JsonResponse {
         abort_unless($recordingService->canUploadForClass($class, $request->user()), 403);
@@ -160,26 +160,29 @@ class ClassroomRecordingController extends Controller
             ->with(['academyClass', 'session'])
             ->where('status', 'ready');
 
-        if (! $this->isAdminUser($user)) {
+        if (! $user->hasAnyRole(['admin', 'super_admin'])) {
+            $formationIds = Formation::query()
+                ->where('id', $user->formation_id)
+                ->orWhere('user_id', (string) $user->id)
+                ->pluck('id');
+
             $query
                 ->where('visibility', 'class_students')
-                ->whereNotNull('class_id')
-                ->whereHas('academyClass.User', function (Builder $classUserQuery) use ($user): void {
-                    $classUserQuery->where('users.id', $user->id);
-                });
+                ->whereIn('class_id', $formationIds);
         }
 
         if ($search !== '') {
-            $query->where(function (Builder $searchQuery) use ($search): void {
+            $formationIds = Formation::query()
+                ->where('name', 'like', "%{$search}%")
+                ->orWhere('category', 'like', "%{$search}%")
+                ->orWhere('promo', 'like', "%{$search}%")
+                ->pluck('id');
+
+            $query->where(function (Builder $searchQuery) use ($search, $formationIds): void {
                 $searchQuery
                     ->where('title', 'like', "%{$search}%")
                     ->orWhere('description', 'like', "%{$search}%")
-                    ->orWhereHas('academyClass', function (Builder $classQuery) use ($search): void {
-                        $classQuery
-                            ->where('class', 'like', "%{$search}%")
-                            ->orWhere('type', 'like', "%{$search}%")
-                            ->orWhere('promo', 'like', "%{$search}%");
-                    })
+                    ->orWhereIn('class_id', $formationIds)
                     ->orWhereHas('session', function (Builder $sessionQuery) use ($search): void {
                         $sessionQuery->where('title', 'like', "%{$search}%");
                     });
@@ -191,7 +194,7 @@ class ClassroomRecordingController extends Controller
 
     private function isAdminUser(User $user): bool
     {
-        return $user->Roles()->whereIn('role', ['admin'])->exists();
+        return $user->hasAnyRole(['admin', 'super_admin']);
     }
 
     /**

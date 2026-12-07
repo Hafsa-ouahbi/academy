@@ -11,7 +11,7 @@ class WakaTimeController extends Controller
 {
     public function show(User $user)
     {
-        $key = $user->wakatime()->value("wakatime_key");
+        $key = $user->getAttribute('wakatime_api_key');
 
         if (!$key) {
             return response()->json([

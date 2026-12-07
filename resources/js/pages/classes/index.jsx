@@ -7,7 +7,7 @@ import illustration from '../../../../public/assets/images/banner/Lesson-bro.png
 import Cards from './components/cards';
 import Filter from './components/filter';
 
-const Classes = ({ items, coaches, isAdmin }) => {
+const Classes = ({ items, coaches }) => {
     const [field, setField] = useState('all');
     const [data, setData] = useState(items);
 
@@ -60,7 +60,6 @@ const Classes = ({ items, coaches, isAdmin }) => {
                     onCoachChange={setCoach}
                     coaches={['all', ...coaches]}
                     promos={promos}
-                    isAdmin={isAdmin}
                     Specialty={specialty}
                 ></Filter>
                 <div className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-3">

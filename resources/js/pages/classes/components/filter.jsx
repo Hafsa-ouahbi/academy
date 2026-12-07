@@ -1,6 +1,3 @@
-import { User } from 'lucide-react';
-import { Link } from '@inertiajs/react';
-
 import {
     Select,
     SelectContent,
@@ -10,7 +7,6 @@ import {
     SelectTrigger,
     SelectValue,
 } from '../../../components/ui/select';
-import{ Button } from '../../../components/ui/button';
 
 const Filter = ({
     onCoachChange,
@@ -19,7 +15,6 @@ const Filter = ({
     promos,
     Specialty,
     coaches,
-    isAdmin,
 }) => {
     return (
         <>
@@ -72,13 +67,6 @@ const Filter = ({
                         </SelectGroup>
                     </SelectContent>
                 </Select>
-                {isAdmin === true ? (
-                    <Button className="">
-                        <Link href="/getclass">refresh</Link>
-                    </Button>
-                ) : null}
-
-                {}
             </div>
         </>
     );

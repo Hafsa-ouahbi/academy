@@ -2,13 +2,10 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Classes;
+use App\Models\Central\Formation;
 use App\Models\ClassroomParticipant;
 use App\Models\ClassroomSession;
-use App\Models\Role;
 use App\Models\User;
-use App\Models\User_role;
-use App\Models\WakaTime;
 use App\Services\ClassroomRecordingService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -25,57 +22,77 @@ class ClassController extends Controller
      * Display a listing of the resource.
      */
 
-    private function getLastCoach(Classes $class)
+    private function getLastCoach(Formation $class): ?User
     {
-        $coachRoleId = Role::where('role', 'coach')->value('id');
-        return $class->User()
-            ->wherePivot('role_id', $coachRoleId)
-            ->orderByPivot('created_at', 'desc')
-            ->get()->first();
+        return $class->coach;
     }
 
-    private function getStudents(Classes $class)
+    private function getStudents(Formation $class)
     {
-        $StudentRoleId = Role::where('role', 'student')->value('id');
+        try {
+            return $class->students()->get();
+        } catch (\Throwable $exception) {
+            report($exception);
 
-        return $class->User()
-            ->wherePivot("role_id", $StudentRoleId)
-            ->get();
+            return collect();
+        }
     }
 
-    private function getGithub(User $user)
+    private function getGithub(User $user): ?string
     {
-        return $account = $user->Social()->where("title", "github")->first()?->url;
+        try {
+            return $user->socialLinks()->whereRaw('lower(title) = ?', ['github'])->value('url');
+        } catch (\Throwable $exception) {
+            report($exception);
+
+            return null;
+        }
     }
 
-    private function getWakatimeKey(User $user)
+    private function getWakatimeKey(User $user): ?string
     {
-        return $user->wakatime()->value("wakatime_key");
+        $key = $user->getAttribute('wakatime_api_key');
+
+        return is_string($key) && $key !== '' ? $key : null;
     }
 
     private function userHasAnyRole(User $user, array $allowedRoles): bool
     {
-        return $user->Roles()->whereIn('role', $allowedRoles)->exists();
+        return $user->hasAnyRole($allowedRoles);
     }
 
     private function isAdminUser(User $user): bool
     {
-        return $this->userHasAnyRole($user, ['admin']);
+        return $this->userHasAnyRole($user, ['admin', 'super_admin']);
     }
 
-    private function isAssignedToClass(User $user, Classes $class): bool
+    private function isAssignedToClass(User $user, Formation $class): bool
     {
-        return $class->User()
-            ->where('users.id', $user->id)
-            ->exists();
+        return (int) $user->formation_id === (int) $class->id
+            || (string) $class->user_id === (string) $user->id;
     }
 
-    private function canAccessClass(User $user, Classes $class): bool
+    private function findFormation(int|string $id): ?Formation
+    {
+        if (! is_numeric($id)) {
+            return null;
+        }
+
+        try {
+            return Formation::query()->find($id);
+        } catch (\Throwable $exception) {
+            report($exception);
+
+            return null;
+        }
+    }
+
+    private function canAccessClass(User $user, Formation $class): bool
     {
         return $this->isAdminUser($user) || $this->isAssignedToClass($user, $class);
     }
 
-    private function canStartClassroom(User $user, Classes $class, ?User $coach): bool
+    private function canStartClassroom(User $user, Formation $class, ?User $coach): bool
     {
         $isHost = $coach && (int) $coach->id === (int) $user->id;
         $isAssignedCoach = $this->userHasAnyRole($user, ['coach'])
@@ -84,17 +101,17 @@ class ClassController extends Controller
         return $this->isAdminUser($user) || $isAssignedCoach || $isHost;
     }
 
-    private function classroomLiveCacheKey(Classes $class): string
+    private function classroomLiveCacheKey(Formation $class): string
     {
         return 'classroom_session_live_'.$class->id;
     }
 
-    private function classroomRoomName(Classes $class): string
+    private function classroomRoomName(Formation $class): string
     {
         return 'academy-class-'.$class->id;
     }
 
-    private function classTitle(Classes $class): string
+    private function classTitle(Formation $class): string
     {
         return trim(implode(' ', array_filter([
             $class->type,
@@ -131,7 +148,7 @@ class ClassController extends Controller
         return null;
     }
 
-    private function getOrCreateClassroomSession(Classes $class, ?User $coach): ClassroomSession
+    private function getOrCreateClassroomSession(Formation $class, ?User $coach): ClassroomSession
     {
         $roomName = $this->classroomRoomName($class);
 
@@ -159,7 +176,7 @@ class ClassController extends Controller
         return $session;
     }
 
-    private function syncClassroomParticipants(ClassroomSession $session, Classes $class, ?User $coach, User $currentUser): void
+    private function syncClassroomParticipants(ClassroomSession $session, Formation $class, ?User $coach, User $currentUser): void
     {
         $students = $this->getStudents($class);
         $participants = collect();
@@ -261,15 +278,13 @@ class ClassController extends Controller
     public function index()
     {
         $user = Auth::user();
-        $classesQuery = Classes::orderBy("promo")->orderBy("class");
+        $classes = Formation::cachedList();
 
-        if (! $this->isAdminUser($user)) {
-            $classesQuery->whereHas('User', function ($query) use ($user) {
-                $query->where('users.id', $user->id);
-            });
+        if (! $user instanceof User) {
+            $classes = collect();
+        } elseif (! $this->isAdminUser($user)) {
+            $classes = $classes->filter(fn (Formation $class): bool => $this->isAssignedToClass($user, $class))->values();
         }
-
-        $classes = $classesQuery->get()->all();
         $info = [];
         $coaches = [];
         foreach ($classes as $class) {
@@ -291,12 +306,9 @@ class ClassController extends Controller
             $tmp["type"] = $class->type;
             $info[] = $tmp;
         }
-        $val = $this->isAdminUser($user);
-
         return Inertia::render('classes/index', [
             "items" => array_values($info),
             "coaches" => $coaches,
-            "isAdmin" => $val,
         ]);
     }
 
@@ -322,7 +334,7 @@ class ClassController extends Controller
     public function show($id, ClassroomRecordingService $recordingService)
     {
 
-        $class = Classes::where("id", $id)->get()->first();
+        $class = $this->findFormation($id);
         if (!$class) {
             return abort(404);
         }
@@ -344,7 +356,7 @@ class ClassController extends Controller
         if ($students) {
             foreach ($students as $key => $student) {
                 $data["students"][$key]["id"] = $student->id;
-                $data["students"][$key]["name"] = $student->name;
+                $data["students"][$key]["name"] = $student->name ?: 'Unknown';
                 $data["students"][$key]["avatar"] = $student->avatar;
                 $data["students"][$key]["field"] = $student->field;
                 $data["students"][$key]["status"] = $student->status;
@@ -367,7 +379,7 @@ class ClassController extends Controller
 
     public function classroomSession($id)
     {
-        $class = Classes::where("id", $id)->get()->first();
+        $class = $this->findFormation($id);
         if (!$class) {
             return abort(404);
         }
@@ -388,7 +400,7 @@ class ClassController extends Controller
         if ($students) {
             foreach ($students as $key => $student) {
                 $data["students"][$key]["id"] = $student->id;
-                $data["students"][$key]["name"] = $student->name;
+                $data["students"][$key]["name"] = $student->name ?: 'Unknown';
                 $data["students"][$key]["avatar"] = $student->avatar;
                 $data["students"][$key]["field"] = $student->field;
                 $data["students"][$key]["status"] = $student->status;
@@ -463,7 +475,7 @@ class ClassController extends Controller
 
     public function startClassroomSession($id): JsonResponse
     {
-        $class = Classes::where("id", $id)->get()->first();
+        $class = $this->findFormation($id);
         if (!$class) {
             return abort(404);
         }
@@ -509,7 +521,7 @@ class ClassController extends Controller
 
     public function classroomSessionStatus($id): JsonResponse
     {
-        $class = Classes::where("id", $id)->get()->first();
+        $class = $this->findFormation($id);
         if (!$class) {
             return abort(404);
         }
@@ -534,7 +546,7 @@ class ClassController extends Controller
 
     public function stopClassroomSession($id): JsonResponse
     {
-        $class = Classes::where("id", $id)->get()->first();
+        $class = $this->findFormation($id);
         if (!$class) {
             return abort(404);
         }
@@ -571,7 +583,7 @@ class ClassController extends Controller
 
     public function joinClassroomParticipant($id): JsonResponse
     {
-        $class = Classes::where("id", $id)->get()->first();
+        $class = $this->findFormation($id);
         if (!$class) {
             return abort(404);
         }
@@ -602,7 +614,7 @@ class ClassController extends Controller
 
     public function leaveClassroomParticipant($id): JsonResponse
     {
-        $class = Classes::where("id", $id)->get()->first();
+        $class = $this->findFormation($id);
         if (!$class) {
             return abort(404);
         }
@@ -634,7 +646,7 @@ class ClassController extends Controller
 
     public function heartbeatClassroomParticipant($id): JsonResponse
     {
-        $class = Classes::where("id", $id)->get()->first();
+        $class = $this->findFormation($id);
         if (!$class) {
             return abort(404);
         }
@@ -663,7 +675,7 @@ class ClassController extends Controller
 
     public function updateClassroomParticipantScreenShare(Request $request, $id, $participant): JsonResponse
     {
-        $class = Classes::where("id", $id)->get()->first();
+        $class = $this->findFormation($id);
         if (!$class) {
             return abort(404);
         }
@@ -706,7 +718,7 @@ class ClassController extends Controller
     /**
      * Show the form for editing the specified resource.
      */
-    public function edit(Classes $classes)
+    public function edit(Formation $classes)
     {
         //
     }
@@ -714,7 +726,7 @@ class ClassController extends Controller
     /**
      * Update the specified resource in storage.
      */
-    public function update(Request $request, Classes $classes)
+    public function update(Request $request, Formation $classes)
     {
         //
     }
@@ -722,7 +734,7 @@ class ClassController extends Controller
     /**
      * Remove the specified resource from storage.
      */
-    public function destroy(Classes $classes)
+    public function destroy(Formation $classes)
     {
         //
     }
