@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Concept;
+use App\Models\Course;
 use App\Models\Exercise;
 use App\Models\ExerciseSubmission;
 use App\Models\Lesson;
@@ -10,10 +11,114 @@ use App\Models\LessonCompletion;
 use App\Models\Quiz;
 use App\Models\QuizAttempt;
 use App\Models\Topic;
+use App\Models\User;
 use Illuminate\Support\Collection;
 
 class ConceptProgressionService
 {
+    public const LOCKED_STATUSES = ['schedule_locked', 'xp_locked', 'locked'];
+
+    public function isCourseAccessibleToStudents(Course $course): bool
+    {
+        return in_array($course->status, ['assigned', 'published'], true);
+    }
+
+    public function ensureCourseAccessible(Course $course, bool $canManage = false): void
+    {
+        if ($canManage) {
+            return;
+        }
+
+        abort_if($course->status === 'archived', 404);
+        abort_unless($this->isCourseAccessibleToStudents($course), 403);
+    }
+
+    public function isConceptLocked(?Concept $concept): bool
+    {
+        if (! $concept) {
+            return true;
+        }
+
+        return ! (bool) $concept->is_released
+            || in_array($concept->status, self::LOCKED_STATUSES, true);
+    }
+
+    /**
+     * Load and enrich all concepts for a course with student progression state.
+     *
+     * @return Collection<int, Concept>
+     */
+    public function loadCourseConceptsForUser(Course $course, ?int $userId, bool $onlyApprovedQuizzes = true): Collection
+    {
+        $concepts = $course->concepts()
+            ->withCount('topics')
+            ->with([
+                'topics' => fn ($query) => $query
+                    ->orderBy('order_index')
+                    ->with([
+                        'lessons' => fn ($lessonQuery) => $lessonQuery
+                            ->select('id', 'topic_id', 'order_index')
+                            ->orderBy('order_index'),
+                        'exercises' => fn ($exerciseQuery) => $exerciseQuery
+                            ->select('id', 'topic_id', 'xp_reward', 'order_index'),
+                        'quizzes' => function ($quizQuery) use ($onlyApprovedQuizzes) {
+                            $quizQuery->select('id', 'topic_id', 'concept_id', 'status', 'xp_reward');
+                            if ($onlyApprovedQuizzes) {
+                                $quizQuery->where('status', 'approved');
+                            }
+                        },
+                    ]),
+                'quizzes' => function ($quizQuery) use ($onlyApprovedQuizzes) {
+                    $quizQuery->select('id', 'topic_id', 'concept_id', 'status', 'xp_reward');
+                    if ($onlyApprovedQuizzes) {
+                        $quizQuery->where('status', 'approved');
+                    }
+                },
+            ])
+            ->orderBy('order_index')
+            ->get();
+
+        $this->enrichConcepts($concepts, $userId, true, $onlyApprovedQuizzes);
+
+        return $concepts;
+    }
+
+    /**
+     * Authorize a user's access to a specific concept in a course and return its enriched entry.
+     */
+    public function authorizeConceptAccess(
+        Course $course,
+        Concept $concept,
+        ?User $user,
+        bool $canManage = false,
+    ): Concept {
+        abort_unless((int) $concept->course_id === (int) $course->id, 404);
+
+        $this->ensureCourseAccessible($course, $canManage);
+
+        $concepts = $this->loadCourseConceptsForUser($course, $user?->id, ! $canManage);
+        $entry = $concepts->firstWhere('id', $concept->id);
+
+        if (! $canManage) {
+            abort_if($this->isConceptLocked($entry), 403, $this->lockMessage($entry));
+        }
+
+        return $entry ?? $concept;
+    }
+
+    public function lockMessage(?Concept $concept): string
+    {
+        if (! $concept || ! (bool) $concept->is_released || $concept->status === 'schedule_locked') {
+            return "Locked by your coach's weekly program schedule.";
+        }
+
+        return sprintf(
+            'Earn %d more XP in %s to unlock.',
+            (int) ($concept->xp_remaining ?? 0),
+            $concept->previous_concept_title ?: 'the previous concept',
+        );
+    }
+
     /**
      * Enrich a course's ordered concepts with dynamic Dual-Gate statuses and XP metrics.
      *
@@ -25,7 +130,12 @@ class ConceptProgressionService
      *     total_earned_xp: int,
      * }
      */
-    public function enrichConcepts(Collection $concepts, ?int $userId, bool $unsetRelations = true): array
+    public function enrichConcepts(
+        Collection $concepts,
+        ?int $userId,
+        bool $unsetRelations = true,
+        bool $onlyApprovedQuizzes = true,
+    ): array
     {
         $lessonsByConcept = collect();
         $exercisesByConcept = collect();
@@ -46,9 +156,13 @@ class ConceptProgressionService
 
             $topicQuizzes = $topics->flatMap(fn (Topic $topic) => $topic->quizzes ?? collect());
             $directQuizzes = $concept->quizzes ?? collect();
+            $combinedQuizzes = $topicQuizzes->concat($directQuizzes)->unique('id');
+            if ($onlyApprovedQuizzes) {
+                $combinedQuizzes = $combinedQuizzes->filter(fn (Quiz $quiz) => $quiz->status === 'approved');
+            }
             $quizzesByConcept->put(
                 $concept->id,
-                $topicQuizzes->concat($directQuizzes)->unique('id')->values(),
+                $combinedQuizzes->values(),
             );
         }
 
@@ -69,6 +183,7 @@ class ConceptProgressionService
         if ($userId && $allExerciseIds->isNotEmpty()) {
             $exerciseSubmissionsById = ExerciseSubmission::query()
                 ->where('student_id', $userId)
+                ->where('status', 'approved')
                 ->whereIn('exercise_id', $allExerciseIds)
                 ->get(['exercise_id', 'status', 'xp_earned'])
                 ->groupBy('exercise_id');
@@ -213,6 +328,7 @@ class ConceptProgressionService
 
         $exerciseXp = (int) ExerciseSubmission::query()
             ->where('student_id', $userId)
+            ->where('status', 'approved')
             ->selectRaw('exercise_id, MAX(xp_earned) as max_xp')
             ->groupBy('exercise_id')
             ->get()

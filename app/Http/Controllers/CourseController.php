@@ -39,25 +39,7 @@ class CourseController extends Controller
                     ->pluck('course_promotions.course_id')
                 : collect();
 
-            $coursesQuery
-                ->where('status', '!=', 'archived')
-                ->where(function ($query) use ($enrolledCourseIds) {
-                    $query->where('status', 'assigned');
-
-                    if ($enrolledCourseIds->isNotEmpty()) {
-                        $query->orWhereIn('id', $enrolledCourseIds);
-                    }
-                });
-
-            if (app()->environment('local') && ! (clone $coursesQuery)->exists()) {
-                $coursesQuery = Course::query()
-                    ->with('creator:id,name')
-                    ->withCount([
-                        'concepts',
-                        'topics',
-                    ])
-                    ->where('status', '!=', 'archived');
-            }
+            $coursesQuery->whereIn('status', ['assigned', 'published']);
         }
 
         return Inertia::render('courses/index', [

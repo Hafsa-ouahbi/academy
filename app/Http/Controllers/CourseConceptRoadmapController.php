@@ -53,31 +53,30 @@ class CourseConceptRoadmapController extends Controller
 
         $canManage = $this->canManageCourses($request);
         $isStudentPreview = $canManage && $request->query('preview') === 'student';
+        $onlyApprovedQuizzes = ! $canManage || $isStudentPreview;
         $previewTopicId = $request->integer('topic') ?: null;
-        abort_if(! $canManage && $course->status === 'archived', 404);
 
-        $concepts = $this->enrichConceptsWithStudentProgress(
+        $this->progression->ensureCourseAccessible($course, $canManage);
+
+        $concepts = $this->progression->loadCourseConceptsForUser(
             $course,
-            $request->user(),
+            $request->user()?->id,
+            $onlyApprovedQuizzes,
         );
+        $course->setRelation('concepts', $concepts);
+
         $currentIndex = $concepts->search(
             fn (Concept $item) => (int) $item->id === (int) $concept->id,
         );
         $currentEntry = $currentIndex !== false ? $concepts->get($currentIndex) : null;
         $conceptStatus = $currentEntry?->status ?? 'schedule_locked';
 
-        if (! $canManage && in_array($conceptStatus, ['schedule_locked', 'xp_locked', 'locked'], true)) {
-            $lockMessage = $conceptStatus === 'schedule_locked'
-                ? "Locked by your coach's weekly program schedule."
-                : sprintf(
-                    'Earn %d more XP in %s to unlock.',
-                    (int) ($currentEntry?->xp_remaining ?? 0),
-                    $currentEntry?->previous_concept_title ?: 'the previous concept',
-                );
-
-            return redirect()
-                ->route('courses.concepts-roadmap.show', $course)
-                ->with('error', $lockMessage);
+        if (! $canManage) {
+            abort_if(
+                $this->progression->isConceptLocked($currentEntry),
+                403,
+                $this->progression->lockMessage($currentEntry),
+            );
         }
 
         $concept->load([
@@ -85,6 +84,7 @@ class CourseConceptRoadmapController extends Controller
             'topics.lessons' => fn ($query) => $query->orderBy('order_index'),
             'topics.resources',
             'topics.quizzes' => fn ($query) => $query
+                ->when($onlyApprovedQuizzes, fn ($quizQuery) => $quizQuery->where('status', 'approved'))
                 ->withCount('questions')
                 ->with([
                     'questions' => fn ($questionQuery) => $questionQuery
@@ -94,6 +94,7 @@ class CourseConceptRoadmapController extends Controller
                 ->latest(),
             'topics.exercises' => fn ($query) => $query->orderBy('order_index'),
             'quizzes' => fn ($query) => $query
+                ->when($onlyApprovedQuizzes, fn ($quizQuery) => $quizQuery->where('status', 'approved'))
                 ->withCount('questions')
                 ->with([
                     'questions' => fn ($questionQuery) => $questionQuery
@@ -193,6 +194,7 @@ class CourseConceptRoadmapController extends Controller
                 'quizzes' => $topic->quizzes->map($serializeQuiz)->values(),
                 'exercises' => $topic->exercises->map(function (Exercise $exercise) use ($submissionsByExercise): array {
                     $submission = $submissionsByExercise->get($exercise->id);
+                    $submissionStatus = $submission?->status;
 
                     return [
                         'id' => $exercise->id,
@@ -200,8 +202,10 @@ class CourseConceptRoadmapController extends Controller
                         'description' => $exercise->description,
                         'difficulty' => $exercise->difficulty,
                         'xp_reward' => (int) ($exercise->xp_reward ?? 0),
-                        'completed' => $submission !== null,
-                        'xp_earned' => $submission ? (int) $submission->xp_earned : 0,
+                        'completed' => $submissionStatus === 'approved',
+                        'status' => $submissionStatus,
+                        'feedback' => $submission?->feedback,
+                        'xp_earned' => $submissionStatus === 'approved' ? (int) $submission->xp_earned : 0,
                         'code_text' => $submission?->code_text,
                         'submission_url' => $submission?->submission_url,
                     ];
@@ -280,11 +284,7 @@ class CourseConceptRoadmapController extends Controller
         $user = $request->user();
         abort_unless($user instanceof User, 403);
 
-        if (! $this->canManageCourses($request)) {
-            $concepts = $this->enrichConceptsWithStudentProgress($course, $user);
-            $currentEntry = $concepts->firstWhere('id', $concept->id);
-            abort_if(in_array($currentEntry?->status ?? 'schedule_locked', ['schedule_locked', 'xp_locked', 'locked'], true), 403);
-        }
+        $this->progression->authorizeConceptAccess($course, $concept, $user, $this->canManageCourses($request));
 
         if ($request->boolean('completed', true)) {
             LessonCompletion::firstOrCreate(
@@ -319,7 +319,7 @@ class CourseConceptRoadmapController extends Controller
     private function renderRoadmap(Request $request, $id, bool $canManage): Response
     {
         $course = Course::findOrFail($id);
-        abort_if(! $canManage && $course->status === 'archived', 404);
+        $this->progression->ensureCourseAccessible($course, $canManage);
 
         $celebration = null;
 
@@ -337,14 +337,14 @@ class CourseConceptRoadmapController extends Controller
                             ->with([
                                 'lessons:id,topic_id,order_index',
                                 'exercises:id,topic_id,xp_reward',
-                                'quizzes:id,topic_id,concept_id,xp_reward',
+                                'quizzes:id,topic_id,concept_id,status,xp_reward',
                             ]),
-                        'quizzes:id,topic_id,concept_id,xp_reward',
+                        'quizzes:id,topic_id,concept_id,status,xp_reward',
                     ])
                     ->orderBy('order_index'),
             ]);
 
-            $this->progression->enrichConcepts($course->concepts, $request->user()?->id, true);
+            $this->progression->enrichConcepts($course->concepts, $request->user()?->id, true, false);
         } else {
             $concepts = $this->enrichConceptsWithStudentProgress($course, $request->user());
             $masteredConceptId = (int) ($request->query('mastered') ?: $request->session()->get('mastered_concept_id', 0));
@@ -408,27 +408,7 @@ class CourseConceptRoadmapController extends Controller
 
     private function enrichConceptsWithStudentProgress(Course $course, ?User $user): Collection
     {
-        $concepts = $course->concepts()
-            ->withCount('topics')
-            ->with([
-                'topics' => fn ($query) => $query
-                    ->orderBy('order_index')
-                    ->with([
-                        'lessons' => fn ($lessonQuery) => $lessonQuery
-                            ->select('id', 'topic_id', 'order_index')
-                            ->orderBy('order_index'),
-                        'exercises' => fn ($exerciseQuery) => $exerciseQuery
-                            ->select('id', 'topic_id', 'xp_reward', 'order_index'),
-                        'quizzes' => fn ($quizQuery) => $quizQuery
-                            ->select('id', 'topic_id', 'concept_id', 'xp_reward'),
-                    ]),
-                'quizzes' => fn ($quizQuery) => $quizQuery
-                    ->select('id', 'topic_id', 'concept_id', 'xp_reward'),
-            ])
-            ->orderBy('order_index')
-            ->get();
-
-        $this->progression->enrichConcepts($concepts, $user?->id, true);
+        $concepts = $this->progression->loadCourseConceptsForUser($course, $user?->id, true);
         $course->setRelation('concepts', $concepts);
 
         return $concepts;
@@ -947,16 +927,33 @@ class CourseConceptRoadmapController extends Controller
         $user = $request->user();
         abort_unless($user instanceof User, 403);
 
-        if (! $this->canManageCourses($request)) {
-            $concepts = $this->enrichConceptsWithStudentProgress($course, $user);
-            $currentEntry = $concepts->firstWhere('id', $concept->id);
-            abort_if(in_array($currentEntry?->status ?? 'schedule_locked', ['schedule_locked', 'xp_locked', 'locked'], true), 403);
-        }
+        $this->progression->authorizeConceptAccess($course, $concept, $user, $this->canManageCourses($request));
 
         $validated = $request->validate([
             'code_text' => ['nullable', 'string', 'max:20000'],
             'submission_url' => ['nullable', 'string', 'max:500'],
         ]);
+
+        $codeText = trim((string) ($validated['code_text'] ?? ''));
+        $submissionUrl = trim((string) ($validated['submission_url'] ?? ''));
+
+        if ($codeText === '' && $submissionUrl === '') {
+            throw ValidationException::withMessages([
+                'code_text' => 'Please enter solution notes/code or a submission URL.',
+            ]);
+        }
+
+        $existingSubmission = ExerciseSubmission::query()
+            ->where('student_id', $user->id)
+            ->where('exercise_id', $exercise->id)
+            ->latest('id')
+            ->first();
+
+        if ($existingSubmission && in_array($existingSubmission->status, ['rejected', 'refused'], true)) {
+            throw ValidationException::withMessages([
+                'code_text' => 'This exercise submission was refused by your coach and cannot be auto-approved.',
+            ]);
+        }
 
         ExerciseSubmission::updateOrCreate(
             [
@@ -964,12 +961,12 @@ class CourseConceptRoadmapController extends Controller
                 'exercise_id' => $exercise->id,
             ],
             [
-                'code_text' => $validated['code_text'] ?? null,
-                'submission_url' => $validated['submission_url'] ?? null,
-                'status' => 'approved',
-                'xp_earned' => (int) ($exercise->xp_reward ?? 0),
+                'code_text' => $codeText !== '' ? $codeText : null,
+                'submission_url' => $submissionUrl !== '' ? $submissionUrl : null,
+                'status' => 'pending',
+                'xp_earned' => 0,
                 'submitted_at' => now(),
-                'reviewed_at' => now(),
+                'reviewed_at' => null,
             ],
         );
 
@@ -1002,10 +999,11 @@ class CourseConceptRoadmapController extends Controller
         $user = $request->user();
         abort_unless($user instanceof User, 403);
 
-        if (! $this->canManageCourses($request)) {
-            $concepts = $this->enrichConceptsWithStudentProgress($course, $user);
-            $currentEntry = $concepts->firstWhere('id', $concept->id);
-            abort_if(in_array($currentEntry?->status ?? 'schedule_locked', ['schedule_locked', 'xp_locked', 'locked'], true), 403);
+        $canManage = $this->canManageCourses($request);
+        $this->progression->authorizeConceptAccess($course, $concept, $user, $canManage);
+
+        if (! $canManage && $quiz->status !== 'approved') {
+            abort(403, 'This quiz is not available yet.');
         }
 
         $validated = $request->validate([
@@ -1015,6 +1013,13 @@ class CourseConceptRoadmapController extends Controller
         $answers = $validated['answers'] ?? [];
         $questions = $quiz->questions;
         $totalQuestions = $questions->count();
+
+        if ($totalQuestions === 0) {
+            throw ValidationException::withMessages([
+                'quiz' => 'This quiz has no questions yet.',
+            ]);
+        }
+
         $correctCount = 0;
 
         foreach ($questions as $question) {
@@ -1030,7 +1035,7 @@ class CourseConceptRoadmapController extends Controller
             }
         }
 
-        $score = $totalQuestions > 0 ? (int) round(($correctCount / $totalQuestions) * 100) : 100;
+        $score = (int) round(($correctCount / $totalQuestions) * 100);
         $passingScore = max(0, (int) ($quiz->passing_score ?? 70));
         $passed = $score >= $passingScore;
         $xpEarned = $passed ? (int) ($quiz->xp_reward ?? 0) : 0;

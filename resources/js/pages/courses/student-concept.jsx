@@ -156,21 +156,39 @@ export default function StudentConcept({
             return;
         }
 
+        if (exercise.status === 'rejected' || exercise.status === 'refused') {
+            toast.error('This submission was refused by your coach.');
+            return;
+        }
+
+        const solutionText = String(
+            exerciseSolutions[exercise.id] ?? exercise.code_text ?? '',
+        ).trim();
+
+        if (!solutionText) {
+            toast.error(
+                'Please enter solution notes/code or a submission URL before submitting.',
+            );
+            return;
+        }
+
         setCompletingExerciseId(exercise.id);
 
         router.post(
             `/courses/${course.id}/concepts/${concept.id}/exercises/${exercise.id}/complete`,
             {
-                code_text: exerciseSolutions[exercise.id] ?? '',
+                code_text: solutionText,
             },
             {
                 preserveScroll: true,
                 onSuccess: () => {
-                    toast.success(
-                        exercise.xp_reward > 0
-                            ? `Exercise completed! +${exercise.xp_reward} XP`
-                            : 'Exercise completed!',
-                    );
+                    toast.success('Solution submitted for coach review!');
+                },
+                onError: (errors) => {
+                    const firstError = Object.values(errors || {})[0];
+                    if (firstError) {
+                        toast.error(String(firstError));
+                    }
                 },
                 onFinish: () => setCompletingExerciseId(null),
             },
@@ -196,6 +214,11 @@ export default function StudentConcept({
         }
 
         if (!quiz?.id || submittingQuizId === quiz.id) {
+            return;
+        }
+
+        if (!quiz.questions || quiz.questions.length === 0) {
+            toast.error('This quiz has no questions yet.');
             return;
         }
 
@@ -967,7 +990,22 @@ export default function StudentConcept({
                                                                     {exercise.completed && (
                                                                         <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
                                                                             <CheckCircle2 className="size-3" />
-                                                                            Completed
+                                                                            Approved
+                                                                        </span>
+                                                                    )}
+                                                                    {exercise.status ===
+                                                                        'pending' && (
+                                                                        <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+                                                                            Pending
+                                                                            Review
+                                                                        </span>
+                                                                    )}
+                                                                    {(exercise.status ===
+                                                                        'rejected' ||
+                                                                        exercise.status ===
+                                                                            'refused') && (
+                                                                        <span className="inline-flex items-center gap-1 rounded-full border border-rose-500/40 bg-rose-500/10 px-2 py-0.5 text-[11px] font-semibold text-rose-700 dark:text-rose-300">
+                                                                            Refused
                                                                         </span>
                                                                     )}
                                                                 </div>
@@ -981,9 +1019,27 @@ export default function StudentConcept({
                                                                 </p>
                                                             )}
 
+                                                            {(exercise.status ===
+                                                                'rejected' ||
+                                                                exercise.status ===
+                                                                    'refused') &&
+                                                                exercise.feedback && (
+                                                                    <p className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 py-1.5 text-[11px] text-rose-700 dark:text-rose-300">
+                                                                        {
+                                                                            exercise.feedback
+                                                                        }
+                                                                    </p>
+                                                                )}
+
                                                             <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
                                                                 <input
                                                                     type="text"
+                                                                    disabled={
+                                                                        exercise.status ===
+                                                                            'rejected' ||
+                                                                        exercise.status ===
+                                                                            'refused'
+                                                                    }
                                                                     value={
                                                                         exerciseSolutions[
                                                                             exercise
@@ -1007,15 +1063,19 @@ export default function StudentConcept({
                                                                             }),
                                                                         )
                                                                     }
-                                                                    placeholder="Paste solution link or notes (optional)…"
-                                                                    className="h-9 flex-1 rounded-lg border border-border bg-background px-3 text-xs text-foreground placeholder:text-muted-foreground focus:border-alpha/60 focus:outline-none"
+                                                                    placeholder="Paste solution link or code notes (required)…"
+                                                                    className="h-9 flex-1 rounded-lg border border-border bg-background px-3 text-xs text-foreground placeholder:text-muted-foreground focus:border-alpha/60 focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
                                                                 />
                                                                 <Button
                                                                     type="button"
                                                                     size="sm"
                                                                     disabled={
                                                                         completingExerciseId ===
-                                                                        exercise.id
+                                                                            exercise.id ||
+                                                                        exercise.status ===
+                                                                            'rejected' ||
+                                                                        exercise.status ===
+                                                                            'refused'
                                                                     }
                                                                     onClick={() =>
                                                                         handleCompleteExercise(
@@ -1030,13 +1090,21 @@ export default function StudentConcept({
                                                                     className={
                                                                         exercise.completed
                                                                             ? 'shrink-0 gap-1.5 rounded-lg border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
-                                                                            : 'shrink-0 gap-1.5 rounded-lg bg-emerald-500 font-semibold text-white hover:bg-emerald-600'
+                                                                            : 'shrink-0 gap-1.5 rounded-lg bg-alpha font-semibold text-black hover:brightness-95'
                                                                     }
                                                                 >
                                                                     <CheckCircle2 className="size-3.5" />
-                                                                    {exercise.completed
-                                                                        ? 'Update Submission'
-                                                                        : `Complete (+${exercise.xp_reward} XP)`}
+                                                                    {exercise.status ===
+                                                                        'rejected' ||
+                                                                    exercise.status ===
+                                                                        'refused'
+                                                                        ? 'Refused'
+                                                                        : exercise.status ===
+                                                                            'pending'
+                                                                          ? 'Update Pending Submission'
+                                                                          : exercise.completed
+                                                                            ? 'Approved'
+                                                                            : 'Submit Solution'}
                                                                 </Button>
                                                             </div>
                                                         </div>

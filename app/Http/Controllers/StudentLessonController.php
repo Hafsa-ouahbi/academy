@@ -6,6 +6,7 @@ use App\Models\Concept;
 use App\Models\Course;
 use App\Models\Topic;
 use App\Models\User;
+use App\Services\ConceptProgressionService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
@@ -13,20 +14,25 @@ use Inertia\Response;
 
 class StudentLessonController extends Controller
 {
+    public function __construct(
+        private readonly ConceptProgressionService $progression,
+    ) {}
+
     public function show(Request $request, Course $course, Concept $concept): Response
     {
-        abort_unless((int) $concept->course_id === (int) $course->id, 404);
-        $this->ensureCanAccessCourse($request, $course);
+        $student = $this->ensureCanAccessCourse($request, $course, $concept);
 
         $concept->load([
             'course:id,title,slug,description,status',
             'topics' => fn ($query) => $query->orderBy('order_index'),
             'topics.lessons' => fn ($query) => $query->orderBy('order_index'),
             'topics.lessons.notes' => fn ($query) => $query
-                ->where('user_id', $request->user()->id)
+                ->where('user_id', $student->id)
                 ->latest(),
             'topics.resources',
-            'topics.quizzes' => fn ($query) => $query->orderBy('order_index'),
+            'topics.quizzes' => fn ($query) => $query
+                ->where('status', 'approved')
+                ->orderBy('order_index'),
             'topics.exercises' => fn ($query) => $query->orderBy('order_index'),
         ]);
 
@@ -48,16 +54,16 @@ class StudentLessonController extends Controller
         ]);
     }
 
-    private function ensureCanAccessCourse(Request $request, Course $course): void
+    private function ensureCanAccessCourse(Request $request, Course $course, Concept $concept): User
     {
         $student = $request->user();
 
         abort_unless($student instanceof User, 403);
         abort_unless($this->userHasRole($student, 'student'), 403);
-        abort_unless($course->status === 'assigned', 403);
-        // TODO: Re-enable before production when the enrollment/promotion workflow is completed.
-        // This is temporarily disabled for local Student Lesson UI development only.
-        // abort_unless($this->hasActiveEnrollment($student, $course), 403);
+
+        $this->progression->authorizeConceptAccess($course, $concept, $student, false);
+
+        return $student;
     }
 
     private function hasActiveEnrollment(User $student, Course $course): bool
