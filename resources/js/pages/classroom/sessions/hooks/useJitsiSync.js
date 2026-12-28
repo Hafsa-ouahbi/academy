@@ -1,16 +1,5 @@
 import { useCallback, useRef } from 'react';
 
-function buildMediaState(participant) {
-    return {
-        isAudioMuted: participant?.is_muted,
-        isScreenSharing: participant?.is_screen_sharing,
-        isVideoMuted:
-            participant?.is_camera_on === undefined
-                ? undefined
-                : !participant.is_camera_on,
-    };
-}
-
 function toParticipantMediaPayload(state) {
     const payload = {};
 
@@ -32,11 +21,12 @@ function toParticipantMediaPayload(state) {
 export default function useJitsiSync({
     canShareScreen = false,
     isJoined = false,
-    participant,
     onParticipantMediaChange,
+    onParticipantMediaReset,
 } = {}) {
     const jitsiApiRef = useRef(null);
-    const jitsiMediaStateRef = useRef(buildMediaState(participant));
+    // What Jitsi last reported, never what a button asked for.
+    const jitsiMediaStateRef = useRef({});
 
     const setJitsiMediaState = useCallback((state) => {
         jitsiMediaStateRef.current = {
@@ -67,8 +57,9 @@ export default function useJitsiSync({
 
     const onJitsiApiDisposed = useCallback(() => {
         jitsiApiRef.current = null;
-        jitsiMediaStateRef.current = buildMediaState(participant);
-    }, [participant]);
+        jitsiMediaStateRef.current = {};
+        onParticipantMediaReset?.();
+    }, [onParticipantMediaReset]);
 
     const onJitsiMediaStateChange = useCallback(
         (state) => {
@@ -84,78 +75,51 @@ export default function useJitsiSync({
         [onParticipantMediaChange, setJitsiMediaState],
     );
 
-    const syncJitsiScreenShareState = useCallback(
-        (payload) => {
-            if (!Object.hasOwn(payload, 'is_screen_sharing')) {
-                return true;
+    const toggleWhenDifferent = useCallback(
+        (current, desired, command) => {
+            if (typeof current === 'boolean' && current !== desired) {
+                executeJitsiCommand(command);
             }
-
-            if (!isJoined || !jitsiApiRef.current || !canShareScreen) {
-                return false;
-            }
-
-            const desiredScreenSharing = Boolean(payload.is_screen_sharing);
-            const currentScreenSharing =
-                jitsiMediaStateRef.current.isScreenSharing;
-
-            if (
-                currentScreenSharing === undefined ||
-                currentScreenSharing !== desiredScreenSharing
-            ) {
-                executeJitsiCommand('toggleShareScreen');
-            }
-
-            setJitsiMediaState({
-                isScreenSharing: desiredScreenSharing,
-            });
-
-            return true;
         },
-        [
-            canShareScreen,
-            executeJitsiCommand,
-            isJoined,
-            setJitsiMediaState,
-        ],
+        [executeJitsiCommand],
     );
 
-    const syncJitsiParticipantUpdate = useCallback(
+    // Asks Jitsi for the change. The buttons update when Jitsi confirms it, so a
+    // refused microphone or camera never shows as on.
+    const requestJitsiMediaChange = useCallback(
         (payload) => {
             if (!isJoined || !jitsiApiRef.current) {
-                return !Object.hasOwn(payload, 'is_muted')
-                    && !Object.hasOwn(payload, 'is_camera_on')
-                    && !Object.hasOwn(payload, 'is_screen_sharing');
+                return;
             }
 
+            const { isAudioMuted, isVideoMuted, isScreenSharing } =
+                jitsiMediaStateRef.current;
+
             if (Object.hasOwn(payload, 'is_muted')) {
-                const desiredMuted = Boolean(payload.is_muted);
-                const currentMuted = jitsiMediaStateRef.current.isAudioMuted;
-
-                if (typeof currentMuted === 'boolean' && currentMuted !== desiredMuted) {
-                    executeJitsiCommand('toggleAudio');
-                }
-
-                setJitsiMediaState({ isAudioMuted: desiredMuted });
+                toggleWhenDifferent(
+                    isAudioMuted,
+                    Boolean(payload.is_muted),
+                    'toggleAudio',
+                );
             }
 
             if (Object.hasOwn(payload, 'is_camera_on')) {
-                const desiredVideoMuted = !payload.is_camera_on;
-                const currentVideoMuted = jitsiMediaStateRef.current.isVideoMuted;
-
-                if (typeof currentVideoMuted === 'boolean' && currentVideoMuted !== desiredVideoMuted) {
-                    executeJitsiCommand('toggleVideo');
-                }
-
-                setJitsiMediaState({ isVideoMuted: desiredVideoMuted });
+                toggleWhenDifferent(
+                    isVideoMuted,
+                    !payload.is_camera_on,
+                    'toggleVideo',
+                );
             }
 
-            if (Object.hasOwn(payload, 'is_screen_sharing')) {
-                return syncJitsiScreenShareState(payload);
+            if (Object.hasOwn(payload, 'is_screen_sharing') && canShareScreen) {
+                toggleWhenDifferent(
+                    isScreenSharing,
+                    Boolean(payload.is_screen_sharing),
+                    'toggleShareScreen',
+                );
             }
-
-            return true;
         },
-        [executeJitsiCommand, isJoined, setJitsiMediaState, syncJitsiScreenShareState],
+        [canShareScreen, isJoined, toggleWhenDifferent],
     );
 
     const stopScreenSharingForRevokedPermission = useCallback(() => {
@@ -169,15 +133,11 @@ export default function useJitsiSync({
     }, [executeJitsiCommand, setJitsiMediaState]);
 
     return {
-        executeJitsiCommand,
         hangupJitsi,
-        jitsiApiRef,
-        jitsiMediaStateRef,
         onJitsiApiDisposed,
         onJitsiApiReady,
         onJitsiMediaStateChange,
+        requestJitsiMediaChange,
         stopScreenSharingForRevokedPermission,
-        syncJitsiParticipantUpdate,
-        syncJitsiScreenShareState,
     };
 }

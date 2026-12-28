@@ -20,7 +20,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
 //     return Inertia::render('Concept');
 // });
 
-Route::get("/wakatime/{user}", [WakaTimeController::class, "show"]);
+Route::get("/wakatime/{user}", [WakaTimeController::class, "show"])->middleware('auth');
 require __DIR__."/admin/classes.php";
 require __DIR__."/admin/courses.php";
 require __DIR__."/auth.php";

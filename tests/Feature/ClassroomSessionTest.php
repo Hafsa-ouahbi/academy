@@ -166,7 +166,7 @@ test('a class roster keeps one profile per member', function () {
         ->assertOk();
 
     $session = ClassroomSession::query()
-        ->where('jitsi_room_name', 'academy-class-'.$formation->id)
+        ->where('external_group_id', 'academy-class-'.$formation->id)
         ->first();
 
     ClassroomParticipant::query()->create([
@@ -190,4 +190,44 @@ test('a class roster keeps one profile per member', function () {
 
     expect($userIds)->toBe([(int) $coach->id, (int) $student->id])
         ->and(ClassroomParticipant::query()->where('user_id', $coach->id)->count())->toBe(1);
+});
+
+test('the video room name is private and changes for each live session', function () {
+    [$coach, $student, $formation] = makeClassroomFixture();
+    $this->withoutVite();
+
+    $start = fn () => $this->actingAs($coach)
+        ->postJson(route('classroom.sessions.start', $formation->id))
+        ->assertOk()
+        ->json('room_access.room_name');
+    $studentStatus = fn () => $this->actingAs($student)
+        ->getJson(route('classroom.sessions.status', $formation->id))
+        ->assertOk();
+
+    $this->actingAs($student)
+        ->postJson(route('classroom.sessions.participants.join', $formation->id))
+        ->assertOk()
+        ->assertJsonPath('room_is_live', false)
+        ->assertJsonPath('room_access.room_name', null);
+
+    $this->actingAs($student)
+        ->get(route('classroom.sessions.show', $formation->id))
+        ->assertOk()
+        ->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
+            ->where('jitsiAccess.room_name', null)
+            ->where('jitsiAccess.jwt', null));
+
+    $first = $start();
+
+    expect($first)->toMatch('/^lionsgeek-[a-z0-9]{40}$/')
+        ->and($start())->toBe($first);
+    $studentStatus()->assertJsonPath('room_access.room_name', $first);
+
+    $this->actingAs($coach)
+        ->postJson(route('classroom.sessions.stop', $formation->id))
+        ->assertOk();
+    $studentStatus()->assertJsonPath('room_access.room_name', null);
+
+    expect($start())->not->toBe($first)
+        ->and(ClassroomSession::query()->count())->toBe(1);
 });

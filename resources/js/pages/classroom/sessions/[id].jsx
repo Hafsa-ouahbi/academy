@@ -22,7 +22,7 @@ export default function ClassroomSession({
     );
 
     const [chatFilterParticipant, setChatFilterParticipant] = useState(null);
-    const [activeMobilePanel, setActiveMobilePanel] = useState('chat');
+    const [activeMobilePanel, setActiveMobilePanel] = useState('participants');
     const [isFocusMode, setIsFocusMode] = useState(false);
     const [activeFocusOverlay, setActiveFocusOverlay] = useState(null);
     const classroomDataRef = useRef(null);
@@ -42,6 +42,7 @@ export default function ClassroomSession({
         isModeratingParticipant,
         isStartingRoom,
         isStoppingRoom,
+        roomAccess,
         roomIsLive,
         streamEndedByStaff,
     } = useClassroomActions({
@@ -52,6 +53,14 @@ export default function ClassroomSession({
         initialIsJoined: Boolean(
             mappedClassroom.currentParticipant?.is_online && initialRoomIsLive,
         ),
+        initialRoomAccess: jitsiAccess
+            ? {
+                  room_name: jitsiAccess.room_name,
+                  auth_enabled: jitsiAccess.auth_enabled,
+                  jwt: jitsiAccess.jwt,
+                  expires_at: jitsiAccess.expires_at,
+              }
+            : null,
         initialRoomIsLive,
         onLocalLeave: () => {
             setIsFocusMode(false);
@@ -60,34 +69,25 @@ export default function ClassroomSession({
     });
 
     const {
-        applyCurrentParticipantUpdate,
-        applyJitsiParticipantMediaPayload,
+        applyLocalMedia,
         applyParticipantResponse,
         canShareScreen,
-        canStartRoom,
         classroomPermissions,
         currentParticipant,
         jitsiAccessForRoom,
         participants,
+        resetLocalMedia,
         selectedParticipant,
         setSelectedParticipant,
     } = useClassroomData({
         jitsiAccess,
         mappedClassroom,
+        roomAccess,
         roomIsLive,
     });
     classroomDataRef.current = {
-        applyCurrentParticipantUpdate,
-        applyJitsiParticipantMediaPayload,
         applyParticipantResponse,
-        canShareScreen,
-        canStartRoom,
-        classroomPermissions,
         currentParticipant,
-        jitsiAccessForRoom,
-        participants,
-        selectedParticipant,
-        setSelectedParticipant,
     };
 
     const { isDesktop, isTablet, isMobile } = useBreakpoint();
@@ -100,29 +100,17 @@ export default function ClassroomSession({
         onJitsiApiReady,
         onJitsiApiDisposed,
         onJitsiMediaStateChange,
+        requestJitsiMediaChange,
         stopScreenSharingForRevokedPermission,
-        syncJitsiParticipantUpdate,
     } = useJitsiSync({
         canShareScreen,
         isJoined,
-        participant: currentParticipant,
-        onParticipantMediaChange: applyJitsiParticipantMediaPayload,
+        onParticipantMediaChange: applyLocalMedia,
+        onParticipantMediaReset: resetLocalMedia,
     });
     jitsiSyncRef.current = {
         hangupJitsi,
-        onJitsiApiReady,
-        onJitsiApiDisposed,
-        onJitsiMediaStateChange,
         stopScreenSharingForRevokedPermission,
-        syncJitsiParticipantUpdate,
-    };
-
-    const handleUpdateParticipant = (payload) => {
-        if (!syncJitsiParticipantUpdate(payload)) {
-            return;
-        }
-
-        applyCurrentParticipantUpdate(payload);
     };
 
     const handleToggleMobilePanel = (panel) => {
@@ -156,7 +144,7 @@ export default function ClassroomSession({
             isJoinedHostWithNativeRecordingControl={
                 showNativeRecordingControl
             }
-            onUpdateParticipant={handleUpdateParticipant}
+            onUpdateParticipant={requestJitsiMediaChange}
             onToggleFocusMode={() => setIsFocusMode((value) => !value)}
             revealFocusControls={revealFocusControls}
             onLeave={handleLeave}

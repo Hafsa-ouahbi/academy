@@ -13,11 +13,14 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Inertia\Inertia;
 
 class ClassController extends Controller
 {
     private const ONLINE_STALE_AFTER_SECONDS = 90;
+
+    public function __construct(private JitsiTokenService $jitsiTokens) {}
 
     /**
      * Display a listing of the resource.
@@ -159,6 +162,48 @@ class ClassController extends Controller
     private function classroomRoomName(Formation $class): string
     {
         return 'academy-class-'.$class->id;
+    }
+
+    /**
+     * Mark the class live. Each new live session gets its own unguessable video
+     * room; joining a session that is already live keeps the current one.
+     */
+    private function openLiveRoom(Formation $class, ClassroomSession $session, User $user): void
+    {
+        Cache::lock($this->classroomLiveCacheKey($class).'_start', 10)
+            ->block(5, function () use ($class, $session, $user): void {
+                if (! $this->roomIsLive($class)) {
+                    $session->jitsi_room_name = 'lionsgeek-'.Str::lower(Str::random(40));
+                    $session->save();
+                }
+
+                $this->putLiveRoom($class, $user);
+            });
+    }
+
+    /**
+     * The room name works as a key to the call, so it is only sent while the
+     * class is live.
+     *
+     * @return array{room_name: ?string, auth_enabled: bool, jwt: ?string, expires_at: ?string}
+     */
+    private function liveRoomAccess(?ClassroomSession $session, User $user, bool $roomIsLive, bool $moderator): array
+    {
+        if (! $roomIsLive || ! $session) {
+            return [
+                'room_name' => null,
+                'auth_enabled' => filter_var(config('services.jitsi.auth_enabled'), FILTER_VALIDATE_BOOLEAN),
+                'jwt' => null,
+                'expires_at' => null,
+            ];
+        }
+
+        $session->refresh();
+
+        return [
+            'room_name' => $session->jitsi_room_name,
+            ...$this->jitsiTokens->forRoom($user, $session->jitsi_room_name, $moderator),
+        ];
     }
 
     private function classTitle(Formation $class): string
@@ -444,7 +489,7 @@ class ClassController extends Controller
         return Inertia::render('classes/[id]', ['data' => $data]);
     }
 
-    public function classroomSession($id, JitsiTokenService $jitsiTokens)
+    public function classroomSession($id)
     {
         $class = $this->findFormation($id);
         if (! $class) {
@@ -492,7 +537,6 @@ class ClassController extends Controller
         $session->load('participants.user');
         $participants = $this->classroomParticipantsPayload($session, $user);
         $currentParticipant = $participants->firstWhere('user_id', $user->id);
-        $roomName = $this->classroomRoomName($class);
 
         return Inertia::render('classroom/sessions/[id]', [
             'data' => $data,
@@ -522,7 +566,6 @@ class ClassController extends Controller
                 'provider' => config('services.jitsi.provider'),
                 'domain' => config('services.jitsi.domain'),
                 'script_url' => config('services.jitsi.script_url'),
-                'room_name' => $roomName,
                 'display_name' => $user->name,
                 'is_host' => $isHost,
                 'can_start_room' => $canStartRoom,
@@ -532,7 +575,7 @@ class ClassController extends Controller
                 'host_is_online' => $roomIsLive,
                 'subject' => $classTitle ?: 'Classroom session',
                 'user_id' => $user->id,
-                ...$jitsiTokens->forRoom($user, $roomName, $canStartRoom),
+                ...$this->liveRoomAccess($session, $user, $roomIsLive, $canStartRoom),
             ],
         ]);
     }
@@ -565,10 +608,11 @@ class ClassController extends Controller
             ])->save();
         }
 
-        $this->putLiveRoom($class, $user);
+        $this->openLiveRoom($class, $session, $user);
 
         return response()->json([
             'room_is_live' => true,
+            'room_access' => $this->liveRoomAccess($session, $user, true, true),
             'participant' => $participant ? $this->participantPayload($participant, $user) : null,
             'participants' => $this->classroomParticipantsPayload($session->fresh(), $user),
         ]);
@@ -585,6 +629,7 @@ class ClassController extends Controller
         abort_unless($this->canAccessClass($user, $class), 403);
 
         $coach = $this->getLastCoach($class);
+        $canStartRoom = $this->canStartClassroom($user, $class, $coach);
         $roomIsLive = $this->roomIsLive($class);
         $session = $this->findClassroomSession($class);
         $participants = $session
@@ -593,7 +638,8 @@ class ClassController extends Controller
 
         return response()->json([
             'room_is_live' => $roomIsLive,
-            'can_start_room' => $this->canStartClassroom($user, $class, $coach),
+            'room_access' => $this->liveRoomAccess($session, $user, $roomIsLive, $canStartRoom),
+            'can_start_room' => $canStartRoom,
             'participant' => $participants->firstWhere('user_id', $user->id),
             'participants' => $participants,
         ]);
@@ -661,7 +707,16 @@ class ClassController extends Controller
             'joined_at' => now(),
         ])->save();
 
+        $roomIsLive = $this->roomIsLive($class);
+
         return response()->json([
+            'room_is_live' => $roomIsLive,
+            'room_access' => $this->liveRoomAccess(
+                $session,
+                $user,
+                $roomIsLive,
+                $this->canStartClassroom($user, $class, $coach),
+            ),
             'participant' => $this->participantPayload($participant, $user),
             'participants' => $this->classroomParticipantsPayload($session->fresh(), $user),
         ]);

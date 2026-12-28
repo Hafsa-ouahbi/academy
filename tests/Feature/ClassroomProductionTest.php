@@ -95,22 +95,27 @@ test('jitsi tokens make the coach a moderator and the student a member', functio
     $this->withoutVite();
     enableJitsiTokens();
 
+    $roomName = $this->actingAs($coach)
+        ->postJson(route('classroom.sessions.start', $formation->id))
+        ->assertOk()
+        ->json('room_access.room_name');
+
     $coachPage = $this->actingAs($coach)
         ->get(route('classroom.sessions.show', $formation->id))
         ->assertOk()
         ->assertDontSee('waka-secret-key', false);
 
     $coachToken = null;
-    $coachPage->assertInertia(function (Assert $page) use (&$coachToken, $formation) {
+    $coachPage->assertInertia(function (Assert $page) use (&$coachToken, $roomName) {
         $coachToken = $page->toArray()['props']['jitsiAccess']['jwt'];
 
         return $page
             ->where('jitsiAccess.auth_enabled', true)
-            ->where('jitsiAccess.room_name', 'academy-class-'.$formation->id);
+            ->where('jitsiAccess.room_name', $roomName);
     });
 
     $coachClaim = jitsiPayload($coachToken);
-    expect($coachClaim['room'])->toBe('academy-class-'.$formation->id)
+    expect($coachClaim['room'])->toBe($roomName)
         ->and($coachClaim['iss'])->toBe('academy-app')
         ->and($coachClaim['sub'])->toBe('meet.example.test')
         ->and($coachClaim['aud'])->toBe('jitsi')
@@ -135,7 +140,7 @@ test('jitsi tokens make the coach a moderator and the student a member', functio
     $studentClaim = jitsiPayload($studentToken);
     expect($studentClaim['context']['user']['moderator'])->toBeFalse()
         ->and($studentClaim['context']['user']['affiliation'])->toBe('member')
-        ->and($studentClaim['room'])->toBe('academy-class-'.$formation->id);
+        ->and($studentClaim['room'])->toBe($roomName);
 });
 
 test('jitsi stays closed when token auth is enabled without a secret', function () {
@@ -145,6 +150,11 @@ test('jitsi stays closed when token auth is enabled without a secret', function 
         'services.jitsi.auth_enabled' => true,
         'services.jitsi.jwt_secret' => '',
     ]);
+
+    $this->actingAs($coach)
+        ->postJson(route('classroom.sessions.start', $formation->id))
+        ->assertOk()
+        ->assertJsonPath('room_access.jwt', null);
 
     $this->actingAs($coach)
         ->get(route('classroom.sessions.show', $formation->id))

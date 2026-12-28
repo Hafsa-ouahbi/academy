@@ -44,24 +44,26 @@ export default function FocusModeOverlay({
                 }
                 onBlurCapture={() => revealFocusControls()}
             >
-                <Button
-                    type="button"
-                    variant="secondary"
-                    size="sm"
-                    onClick={() =>
-                        setActiveFocusOverlay((value) =>
-                            value === 'chat' ? null : 'chat',
-                        )
-                    }
-                    className={cn(
-                        'border border-white/15 bg-neutral-900/85 text-white shadow-xl backdrop-blur hover:bg-neutral-800 hover:text-white',
-                        activeFocusOverlay === 'chat' &&
-                            'border-amber-300 bg-amber-400 text-amber-950 hover:bg-amber-400 hover:text-amber-950',
-                    )}
-                >
-                    <MessageCircle className="size-4" />
-                    Chat
-                </Button>
+                {permissions?.can_send_message && (
+                    <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        onClick={() =>
+                            setActiveFocusOverlay((value) =>
+                                value === 'chat' ? null : 'chat',
+                            )
+                        }
+                        className={cn(
+                            'border border-white/15 bg-neutral-900/85 text-white shadow-xl backdrop-blur hover:bg-neutral-800 hover:text-white',
+                            activeFocusOverlay === 'chat' &&
+                                'border-amber-300 bg-amber-400 text-amber-950 hover:bg-amber-400 hover:text-amber-950',
+                        )}
+                    >
+                        <MessageCircle className="size-4" />
+                        Chat
+                    </Button>
+                )}
 
                 <Button
                     type="button"

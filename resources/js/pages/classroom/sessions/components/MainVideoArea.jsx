@@ -116,7 +116,6 @@ export default function MainVideoArea({
     const jitsiDomain = jitsiAccess?.domain;
     const jitsiScriptUrl = jitsiAccess?.script_url;
     const jitsiRoomName = jitsiAccess?.room_name ?? session?.jitsi_room_name;
-    const roomName = jitsiRoomName ?? 'Pending room';
     const displayName =
         jitsiAccess?.display_name ??
         currentParticipant?.user?.name ??
@@ -142,7 +141,7 @@ export default function MainVideoArea({
     const shouldMountJitsi =
         !streamEndedByStaff && isJoined && (canStartRoom || hostIsOnline);
     const isWaitingForTeacher = isJoined && !canStartRoom && !hostIsOnline;
-    const showJoinButton = !streamEndedByStaff && !isJoined && canJoin;
+    const showJoinButton = !isJoined && canJoin;
     const nativeToolbarButtons = useMemo(
         () => (showNativeRecordingControl ? ['recording'] : []),
         [showNativeRecordingControl],
@@ -306,6 +305,25 @@ export default function MainVideoArea({
                 addJitsiListener('videoConferenceJoined', () => {
                     api.executeCommand?.('displayName', displayNameRef.current);
                     api.executeCommand?.('subject', subjectRef.current);
+
+                    // The browser may have refused a device, so read the real
+                    // state instead of trusting what was requested.
+                    Promise.all([api.isAudioMuted?.(), api.isVideoMuted?.()])
+                        .then(([isAudioMuted, isVideoMuted]) => {
+                            if (jitsiApiRef.current !== api) {
+                                return;
+                            }
+
+                            onJitsiMediaStateChangeRef.current?.({
+                                ...(typeof isAudioMuted === 'boolean' && {
+                                    isAudioMuted,
+                                }),
+                                ...(typeof isVideoMuted === 'boolean' && {
+                                    isVideoMuted,
+                                }),
+                            });
+                        })
+                        .catch(() => undefined);
                 });
                 addJitsiListener('videoMuteStatusChanged', ({ muted }) => {
                     onJitsiMediaStateChangeRef.current?.({
@@ -373,7 +391,7 @@ export default function MainVideoArea({
                             {subject}
                         </h2>
                         <p className="truncate text-xs text-white/60">
-                            Room: {roomName} - {displayName}
+                            {displayName}
                         </p>
                     </div>
                 </div>

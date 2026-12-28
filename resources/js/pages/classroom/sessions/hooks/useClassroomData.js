@@ -39,11 +39,31 @@ function upsertParticipant(items, nextParticipant) {
 export default function useClassroomData({
     jitsiAccess,
     mappedClassroom,
+    roomAccess = null,
     roomIsLive = false,
 }) {
-    const [currentParticipant, setCurrentParticipant] = useState(null);
+    const [serverParticipant, setCurrentParticipant] = useState(null);
+    // Mic, camera and screen state reported by Jitsi. The server does not know
+    // it, so it must win over what the status polling returns.
+    const [localMedia, setLocalMedia] = useState(null);
+    const currentParticipant = useMemo(
+        () =>
+            serverParticipant
+                ? { ...serverParticipant, ...localMedia }
+                : serverParticipant,
+        [localMedia, serverParticipant],
+    );
 
-    const [participants, setParticipants] = useState([]);
+    const [serverParticipants, setParticipants] = useState([]);
+    const participants = useMemo(
+        () =>
+            serverParticipants.map((participant) =>
+                participant.id === serverParticipant?.id
+                    ? { ...participant, ...localMedia }
+                    : participant,
+            ),
+        [localMedia, serverParticipant?.id, serverParticipants],
+    );
     const [selectedParticipant, setSelectedParticipant] = useState(null);
 
     const canStartRoom = Boolean(
@@ -68,12 +88,13 @@ export default function useClassroomData({
             jitsiAccess
                 ? {
                       ...jitsiAccess,
+                      ...roomAccess,
                       room_is_live: roomIsLive,
                       host_is_online: roomIsLive,
                       can_share_screen: canShareScreen,
                   }
                 : jitsiAccess,
-        [canShareScreen, jitsiAccess, roomIsLive],
+        [canShareScreen, jitsiAccess, roomAccess, roomIsLive],
     );
 
     // useEffect(() => {
@@ -99,21 +120,11 @@ return;
         };
     }, [mappedClassroom.currentParticipant, mappedClassroom.participants]);
 
-    const applyCurrentParticipantUpdate = useCallback(
-        (payload) => {
-            setCurrentParticipant((current) =>
-                current ? { ...current, ...payload } : current,
-            );
-            setParticipants((items) =>
-                items.map((participant) =>
-                    participant.id === currentParticipant?.id
-                        ? { ...participant, ...payload }
-                        : participant,
-                ),
-            );
-        },
-        [currentParticipant?.id],
-    );
+    const applyLocalMedia = useCallback((payload) => {
+        setLocalMedia((current) => ({ ...current, ...payload }));
+    }, []);
+
+    const resetLocalMedia = useCallback(() => setLocalMedia(null), []);
 
     const applyParticipantResponse = useCallback(
         (payload) => {
@@ -141,8 +152,7 @@ return;
     );
 
     return {
-        applyCurrentParticipantUpdate,
-        applyJitsiParticipantMediaPayload: applyCurrentParticipantUpdate,
+        applyLocalMedia,
         applyParticipantResponse,
         canShareScreen,
         canStartRoom,
@@ -150,6 +160,7 @@ return;
         currentParticipant,
         jitsiAccessForRoom,
         participants,
+        resetLocalMedia,
         selectedParticipant,
         setSelectedParticipant,
     };

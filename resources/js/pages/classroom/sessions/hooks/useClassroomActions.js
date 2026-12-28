@@ -87,6 +87,7 @@ export default function useClassroomActions({
     getClassroomData,
     getJitsiSync,
     initialIsJoined = false,
+    initialRoomAccess = null,
     initialRoomIsLive = false,
     onLocalLeave,
 } = {}) {
@@ -100,7 +101,18 @@ export default function useClassroomActions({
     const [isModeratingParticipant, setIsModeratingParticipant] =
         useState(false);
     const [roomIsLive, setRoomIsLive] = useState(initialRoomIsLive);
+    const [roomAccess, setRoomAccess] = useState(initialRoomAccess);
     const [streamEndedByStaff, setStreamEndedByStaff] = useState(false);
+
+    // Every poll carries a fresh token. Keep the one in use while the room is
+    // the same, because replacing it would restart the call.
+    const applyPolledRoomAccess = useCallback((nextAccess) => {
+        setRoomAccess((current) =>
+            nextAccess?.room_name && nextAccess.room_name !== current?.room_name
+                ? nextAccess
+                : current,
+        );
+    }, []);
 
     useEffect(() => {
         getClassroomDataRef.current = getClassroomData;
@@ -137,6 +149,7 @@ export default function useClassroomActions({
                 }
 
                 const payload = await response.json();
+                setRoomAccess(payload.room_access ?? null);
                 setRoomIsLive(Boolean(payload.room_is_live));
                 classroomData().applyParticipantResponse?.(payload);
                 setIsJoined(true);
@@ -156,7 +169,10 @@ export default function useClassroomActions({
             return;
         }
 
-        classroomData().applyParticipantResponse?.(await response.json());
+        const payload = await response.json();
+        setRoomAccess(payload.room_access ?? null);
+        setRoomIsLive(Boolean(payload.room_is_live));
+        classroomData().applyParticipantResponse?.(payload);
         setIsJoined(true);
     }, [canStartRoom, classId, classroomData]);
 
@@ -306,6 +322,7 @@ export default function useClassroomActions({
                     jitsiSync().stopScreenSharingForRevokedPermission?.();
                 }
 
+                applyPolledRoomAccess(payload.room_access);
                 setRoomIsLive(nextRoomIsLive);
                 classroomData().applyParticipantResponse?.(payload);
             } catch {
@@ -320,6 +337,7 @@ export default function useClassroomActions({
             window.clearInterval(intervalId);
         };
     }, [
+        applyPolledRoomAccess,
         classId,
         classroomData,
         isJoined,
@@ -367,6 +385,7 @@ export default function useClassroomActions({
         isModeratingParticipant,
         isStartingRoom,
         isStoppingRoom,
+        roomAccess,
         roomIsLive,
         streamEndedByStaff,
     };
