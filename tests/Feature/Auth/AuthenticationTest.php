@@ -1,8 +1,5 @@
 <?php
 
-use App\Models\User;
-use Laravel\Fortify\Features;
-
 uses(\Illuminate\Foundation\Testing\RefreshDatabase::class);
 
 test('login screen can be rendered', function () {
@@ -36,41 +33,6 @@ test('central callback logs in the matching user without changing central data',
     expect($user->fresh()->hasRole('admin'))->toBeFalse();
 });
 
-test('users with two factor enabled are redirected to two factor challenge', function () {
-    $this->skipUnlessFortifyHas(Features::twoFactorAuthentication());
-
-    Features::twoFactorAuthentication([
-        'confirm' => true,
-        'confirmPassword' => true,
-    ]);
-
-    $user = centralUser([
-        'two_factor_secret' => encrypt('secret'),
-        'two_factor_recovery_codes' => encrypt(json_encode(['recovery-code-1'])),
-        'two_factor_confirmed_at' => now(),
-    ]);
-
-    $response = $this->post(route('login'), [
-        'email' => $user->email,
-        'password' => 'password',
-    ]);
-
-    $response->assertRedirect(route('two-factor.login'));
-    $response->assertSessionHas('login.id', $user->id);
-    $this->assertGuest();
-});
-
-test('users can not authenticate with invalid password', function () {
-    $user = centralUser();
-
-    $this->post(route('login.store'), [
-        'email' => $user->email,
-        'password' => 'wrong-password',
-    ]);
-
-    $this->assertGuest();
-});
-
 test('users can logout', function () {
     $user = centralUser();
 
@@ -91,4 +53,50 @@ test('an unknown central user is not logged in', function () {
 
     $this->get('/callback/missing')->assertRedirect('/');
     $this->assertGuest();
+});
+
+test('a central password does not log in directly on academy', function () {
+    $user = centralUser();
+
+    $this->post('/login', ['email' => $user->email, 'password' => 'password'])
+        ->assertStatus(405);
+
+    $this->assertGuest();
+});
+
+test('a suspended account cannot log in through the central callback', function () {
+    $user = centralUser(['account_state' => 1]);
+
+    \Illuminate\Support\Facades\Http::fake([
+        'http://central.test/api/academy/token' => \Illuminate\Support\Facades\Http::response(['central_id' => $user->id]),
+    ]);
+
+    $this->get('/callback/test-code')
+        ->assertForbidden()
+        ->assertSee('Your account is suspended.');
+
+    $this->assertGuest();
+});
+
+test('suspending an account ends its existing session', function () {
+    $user = centralUser();
+
+    \Illuminate\Support\Facades\Http::fake([
+        'http://central.test/api/academy/token' => \Illuminate\Support\Facades\Http::response(['central_id' => $user->id]),
+        '*' => \Illuminate\Support\Facades\Http::response('', 404),
+    ]);
+
+    $this->get('/callback/test-code')->assertRedirect('/dashboard');
+    $this->get('/dashboard')->assertOk();
+
+    \Illuminate\Support\Facades\DB::connection('central')->table('users')
+        ->where('id', $user->id)
+        ->update(['account_state' => 1]);
+    auth()->forgetGuards();
+
+    $this->get('/dashboard')->assertForbidden();
+    $this->assertGuest();
+
+    auth()->forgetGuards();
+    $this->get('/dashboard')->assertRedirect('/login');
 });

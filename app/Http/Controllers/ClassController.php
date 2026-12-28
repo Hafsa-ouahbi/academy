@@ -346,9 +346,24 @@ class ClassController extends Controller
             $participant->save();
         }
 
+        // An admin can run the class without belonging to it. Keep staff who are
+        // connected when somebody else's request refreshes the list.
+        ClassroomParticipant::query()
+            ->with('user')
+            ->where('classroom_session_id', $session->id)
+            ->whereNotIn('user_id', array_keys($keepIds))
+            ->where('is_online', true)
+            ->where('last_seen_at', '>=', now()->subSeconds(self::ONLINE_STALE_AFTER_SECONDS))
+            ->get()
+            ->filter(fn (ClassroomParticipant $participant): bool => $participant->user
+                && $this->canStartClassroom($participant->user, $class, $coach))
+            ->each(function (ClassroomParticipant $participant) use (&$keepIds): void {
+                $keepIds[(int) $participant->user_id] = true;
+            });
+
         ClassroomParticipant::query()
             ->where('classroom_session_id', $session->id)
-            ->when($keepIds !== [], fn ($query) => $query->whereNotIn('user_id', array_keys($keepIds)))
+            ->whereNotIn('user_id', array_keys($keepIds))
             ->delete();
     }
 
@@ -805,19 +820,26 @@ class ClassController extends Controller
             abort(404);
         }
 
-        $participant = ClassroomParticipant::where('classroom_session_id', $session->id)
-            ->where('user_id', $user->id)
-            ->firstOrFail();
+        // The class stays live as long as staff are connected, whatever happens
+        // to their row in the participant list.
+        if ($this->canStartClassroom($user, $class, $coach)) {
+            $this->renewLiveRoom($class);
+        }
+
+        $findParticipant = fn () => ClassroomParticipant::where('classroom_session_id', $session->id)
+            ->where('user_id', $user->id);
+        $participant = $findParticipant()->first();
+
+        if (! $participant) {
+            $this->syncClassroomParticipants($session, $class, $coach, $user);
+            $participant = $findParticipant()->firstOrFail();
+        }
 
         $participant->fill([
             'is_online' => true,
             'left_at' => null,
             'last_seen_at' => now(),
         ])->save();
-
-        if ($this->canStartClassroom($user, $class, $coach)) {
-            $this->renewLiveRoom($class);
-        }
 
         return response()->json([
             'participant' => $this->participantPayload($participant, $user),

@@ -16,6 +16,8 @@ use Laravel\Passkeys\Passkeys;
 
 class User extends CentralUser implements PasskeyUser
 {
+    public const SUSPENDED_MESSAGE = 'Your account is suspended.';
+
     /** @use HasFactory<UserFactory> */
     use HasFactory, Notifiable, PasskeyAuthenticatable, TwoFactorAuthenticatable;
 

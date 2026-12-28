@@ -44,12 +44,13 @@ return new class extends Migration
                     continue;
                 }
 
-                Schema::table($table, function ($blueprint) use ($table, $columns): void {
-                    foreach ($columns as $column) {
-                        if (Schema::hasColumn($table, $column)) {
-                            $blueprint->dropForeign([$column]);
-                        }
-                    }
+                $foreignKeys = collect(Schema::getForeignKeys($table))
+                    ->filter(fn (array $key): bool => count($key['columns']) === 1
+                        && in_array($key['columns'][0], $columns, true))
+                    ->pluck('name');
+
+                Schema::table($table, function ($blueprint) use ($foreignKeys): void {
+                    $foreignKeys->each(fn (string $name) => $blueprint->dropForeign($name));
                 });
             }
 

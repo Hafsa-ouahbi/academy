@@ -259,3 +259,36 @@ test('a person is only connected from the page they joined last', function () {
     $leave('first-page')->assertJsonPath('participant.is_online', true);
     $leave('second-page')->assertJsonPath('participant.is_online', false);
 });
+
+test('a class started by an admin stays live while the admin is connected', function () {
+    [$coach, $student, $formation] = makeClassroomFixture();
+    $admin = centralUser(['name' => 'Admin', 'role' => ['admin']]);
+    $post = fn ($user, string $route) => $this->actingAs($user)
+        ->postJson(route('classroom.sessions.'.$route, $formation->id));
+    $assertLive = fn (bool $live) => $this->actingAs($student)
+        ->getJson(route('classroom.sessions.status', $formation->id))
+        ->assertOk()
+        ->assertJsonPath('room_is_live', $live);
+
+    $post($admin, 'start')->assertOk();
+    $post($student, 'participants.join')->assertOk()->assertJsonCount(3, 'participants');
+
+    foreach (range(1, 4) as $ignored) {
+        $this->travel(30)->seconds();
+        $post($admin, 'heartbeat')->assertOk()->assertJsonPath('participant.is_online', true);
+    }
+
+    $assertLive(true);
+
+    // Even without a participant row, the heartbeat renews the room.
+    ClassroomParticipant::query()->where('user_id', $admin->id)->delete();
+    $this->travel(60)->seconds();
+    $post($admin, 'heartbeat')->assertOk();
+    $this->travel(60)->seconds();
+    $assertLive(true);
+
+    // Once the admin is gone, the next refresh removes them and the class ends.
+    $this->travel(100)->seconds();
+    $post($student, 'participants.join')->assertOk()->assertJsonCount(2, 'participants');
+    $assertLive(false);
+});

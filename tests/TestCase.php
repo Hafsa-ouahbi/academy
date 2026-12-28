@@ -6,7 +6,6 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
-use Laravel\Fortify\Features;
 
 abstract class TestCase extends BaseTestCase
 {
@@ -14,14 +13,9 @@ abstract class TestCase extends BaseTestCase
     {
         parent::setUp();
 
-        $this->prepareCentralConnection();
-    }
+        $this->withoutVite();
 
-    protected function skipUnlessFortifyHas(string $feature, ?string $message = null): void
-    {
-        if (! Features::enabled($feature)) {
-            $this->markTestSkipped($message ?? "Fortify feature [{$feature}] is not enabled.");
-        }
+        $this->prepareCentralConnection();
     }
 
     protected function prepareCentralConnection(): void
@@ -40,6 +34,7 @@ abstract class TestCase extends BaseTestCase
                 $table->string('promo')->nullable();
                 $table->string('field')->nullable();
                 $table->string('status')->nullable();
+                $table->integer('account_state')->default(0);
                 $table->string('wakatime_api_key')->nullable();
                 $table->string('remember_token')->nullable();
                 $table->timestamp('email_verified_at')->nullable();

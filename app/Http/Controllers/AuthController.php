@@ -55,6 +55,8 @@ class AuthController extends Controller
             return redirect('/');
         }
 
+        abort_if($user->isSuspended(), 403, User::SUSPENDED_MESSAGE);
+
         $this->getAvatars->get($user->avatar);
 
         Auth::login($user);

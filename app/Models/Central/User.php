@@ -50,6 +50,14 @@ class User extends Authenticatable
     }
 
     /**
+     * Same rule as mylionsgeek: empty or 0 is active, anything else is suspended.
+     */
+    public function isSuspended(): bool
+    {
+        return (bool) $this->getAttribute('account_state');
+    }
+
+    /**
      * @return list<string>
      */
     public function roleNames(): array
