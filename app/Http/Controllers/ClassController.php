@@ -181,6 +181,34 @@ class ClassController extends Controller
             });
     }
 
+    private function connectionCacheKey(Formation $class, User $user): string
+    {
+        return 'classroom_connection_'.$class->id.'_'.$user->id;
+    }
+
+    /**
+     * Remember which page the user joined from. The newest one wins, so the same
+     * person is never in the call twice.
+     */
+    private function claimConnection(Request $request, Formation $class, User $user): void
+    {
+        $validated = $request->validate([
+            'connection_id' => ['nullable', 'string', 'max:64'],
+        ]);
+
+        if (! empty($validated['connection_id'])) {
+            Cache::put($this->connectionCacheKey($class, $user), $validated['connection_id'], now()->addHours(12));
+        }
+    }
+
+    private function wasReplacedByNewerConnection(Request $request, Formation $class, User $user): bool
+    {
+        $connectionId = $request->input('connection_id');
+        $activeConnectionId = Cache::get($this->connectionCacheKey($class, $user));
+
+        return $connectionId && $activeConnectionId && $connectionId !== $activeConnectionId;
+    }
+
     /**
      * The room name works as a key to the call, so it is only sent while the
      * class is live.
@@ -580,7 +608,7 @@ class ClassController extends Controller
         ]);
     }
 
-    public function startClassroomSession($id): JsonResponse
+    public function startClassroomSession(Request $request, $id): JsonResponse
     {
         $class = $this->findFormation($id);
         if (! $class) {
@@ -608,6 +636,7 @@ class ClassController extends Controller
             ])->save();
         }
 
+        $this->claimConnection($request, $class, $user);
         $this->openLiveRoom($class, $session, $user);
 
         return response()->json([
@@ -640,6 +669,7 @@ class ClassController extends Controller
             'room_is_live' => $roomIsLive,
             'room_access' => $this->liveRoomAccess($session, $user, $roomIsLive, $canStartRoom),
             'can_start_room' => $canStartRoom,
+            'active_connection_id' => Cache::get($this->connectionCacheKey($class, $user)),
             'participant' => $participants->firstWhere('user_id', $user->id),
             'participants' => $participants,
         ]);
@@ -682,7 +712,7 @@ class ClassController extends Controller
         ]);
     }
 
-    public function joinClassroomParticipant($id): JsonResponse
+    public function joinClassroomParticipant(Request $request, $id): JsonResponse
     {
         $class = $this->findFormation($id);
         if (! $class) {
@@ -707,6 +737,7 @@ class ClassController extends Controller
             'joined_at' => now(),
         ])->save();
 
+        $this->claimConnection($request, $class, $user);
         $roomIsLive = $this->roomIsLive($class);
 
         return response()->json([
@@ -722,7 +753,7 @@ class ClassController extends Controller
         ]);
     }
 
-    public function leaveClassroomParticipant($id): JsonResponse
+    public function leaveClassroomParticipant(Request $request, $id): JsonResponse
     {
         $class = $this->findFormation($id);
         if (! $class) {
@@ -740,13 +771,16 @@ class ClassController extends Controller
             ->where('user_id', $user->id)
             ->firstOrFail();
 
-        $participant->fill([
-            'is_online' => false,
-            'is_screen_sharing' => false,
-            'hand_raised' => false,
-            'left_at' => now(),
-            'last_seen_at' => now(),
-        ])->save();
+        // A page that was already replaced must not mark the newer one offline.
+        if (! $this->wasReplacedByNewerConnection($request, $class, $user)) {
+            $participant->fill([
+                'is_online' => false,
+                'is_screen_sharing' => false,
+                'hand_raised' => false,
+                'left_at' => now(),
+                'last_seen_at' => now(),
+            ])->save();
+        }
 
         return response()->json([
             'participant' => $this->participantPayload($participant, $user),

@@ -38,36 +38,13 @@ async function postClassroomRoomAction(classId, action, options = {}) {
     });
 }
 
-function postClassroomRoomActionOnUnload(classId, action) {
-    const xsrfToken = readCookie('XSRF-TOKEN');
-    const url = `/classroom/sessions/${classId}/${action}`;
-    const formData = new FormData();
-
-    if (xsrfToken) {
-        formData.append('_token', decodeURIComponent(xsrfToken));
-    }
-
-    if (navigator.sendBeacon?.(url, formData)) {
-        return;
-    }
-
-    const headers = {
-        Accept: 'application/json',
-        'Content-Type': 'application/json',
-        'X-Requested-With': 'XMLHttpRequest',
-    };
-
-    if (xsrfToken) {
-        headers['X-XSRF-TOKEN'] = decodeURIComponent(xsrfToken);
-    }
-
-    fetch(url, {
-        method: 'POST',
-        credentials: 'same-origin',
-        keepalive: true,
-        headers,
-        body: JSON.stringify({}),
-    }).catch(() => undefined);
+// Several calls can overlap while a page closes, so every page that joins gets
+// its own id. crypto.randomUUID is missing on plain http.
+function createConnectionId() {
+    return (
+        window.crypto?.randomUUID?.() ??
+        `${Date.now()}-${Math.random().toString(36).slice(2)}`
+    );
 }
 
 async function getClassroomRoomStatus(classId) {
@@ -86,7 +63,6 @@ export default function useClassroomActions({
     classId,
     getClassroomData,
     getJitsiSync,
-    initialIsJoined = false,
     initialRoomAccess = null,
     initialRoomIsLive = false,
     onLocalLeave,
@@ -94,8 +70,9 @@ export default function useClassroomActions({
     const getClassroomDataRef = useRef(getClassroomData);
     const getJitsiSyncRef = useRef(getJitsiSync);
     const onLocalLeaveRef = useRef(onLocalLeave);
-    const didSendUnloadLeaveRef = useRef(false);
-    const [isJoined, setIsJoined] = useState(initialIsJoined);
+    const connectionIdRef = useRef(null);
+    const isJoinedRef = useRef(false);
+    const [isJoined, setIsJoined] = useState(false);
     const [isStartingRoom, setIsStartingRoom] = useState(false);
     const [isStoppingRoom, setIsStoppingRoom] = useState(false);
     const [isModeratingParticipant, setIsModeratingParticipant] =
@@ -103,6 +80,7 @@ export default function useClassroomActions({
     const [roomIsLive, setRoomIsLive] = useState(initialRoomIsLive);
     const [roomAccess, setRoomAccess] = useState(initialRoomAccess);
     const [streamEndedByStaff, setStreamEndedByStaff] = useState(false);
+    const [joinedElsewhere, setJoinedElsewhere] = useState(false);
 
     // Every poll carries a fresh token. Keep the one in use while the room is
     // the same, because replacing it would restart the call.
@@ -128,52 +106,39 @@ export default function useClassroomActions({
     const jitsiSync = useCallback(() => getJitsiSyncRef.current?.() ?? {}, []);
 
     const leaveLocally = useCallback(() => {
+        isJoinedRef.current = false;
         setIsJoined(false);
         onLocalLeaveRef.current?.();
     }, []);
 
     const handleJoin = useCallback(async () => {
+        const connectionId = createConnectionId();
+
         setStreamEndedByStaff(false);
+        setJoinedElsewhere(false);
+        setIsStartingRoom(true);
 
-        if (canStartRoom) {
-            setIsStartingRoom(true);
+        try {
+            const response = await postClassroomRoomAction(
+                classId,
+                canStartRoom ? 'start' : 'participants/join',
+                { body: JSON.stringify({ connection_id: connectionId }) },
+            );
 
-            try {
-                const response = await postClassroomRoomAction(
-                    classId,
-                    'start',
-                );
-
-                if (!response.ok) {
-                    return;
-                }
-
-                const payload = await response.json();
-                setRoomAccess(payload.room_access ?? null);
-                setRoomIsLive(Boolean(payload.room_is_live));
-                classroomData().applyParticipantResponse?.(payload);
-                setIsJoined(true);
-            } finally {
-                setIsStartingRoom(false);
+            if (!response.ok) {
+                return;
             }
 
-            return;
+            const payload = await response.json();
+            connectionIdRef.current = connectionId;
+            isJoinedRef.current = true;
+            setRoomAccess(payload.room_access ?? null);
+            setRoomIsLive(Boolean(payload.room_is_live));
+            classroomData().applyParticipantResponse?.(payload);
+            setIsJoined(true);
+        } finally {
+            setIsStartingRoom(false);
         }
-
-        const response = await postClassroomRoomAction(
-            classId,
-            'participants/join',
-        );
-
-        if (!response.ok) {
-            return;
-        }
-
-        const payload = await response.json();
-        setRoomAccess(payload.room_access ?? null);
-        setRoomIsLive(Boolean(payload.room_is_live));
-        classroomData().applyParticipantResponse?.(payload);
-        setIsJoined(true);
     }, [canStartRoom, classId, classroomData]);
 
     const handleLeave = useCallback(async () => {
@@ -198,6 +163,11 @@ export default function useClassroomActions({
             const response = await postClassroomRoomAction(
                 classId,
                 'participants/leave',
+                {
+                    body: JSON.stringify({
+                        connection_id: connectionIdRef.current,
+                    }),
+                },
             );
 
             if (response.ok) {
@@ -210,19 +180,22 @@ export default function useClassroomActions({
         leaveLocally();
     }, [canStartRoom, classId, classroomData, leaveLocally, roomIsLive]);
 
+    // Leaving can be closing the tab, or following a link inside the app, which
+    // swaps the page without unloading it.
     useEffect(() => {
-        if (!isJoined || !classId) {
-            return undefined;
-        }
-
         const sendLeave = () => {
-            if (didSendUnloadLeaveRef.current) {
+            if (!isJoinedRef.current) {
                 return;
             }
 
-            didSendUnloadLeaveRef.current = true;
+            isJoinedRef.current = false;
             jitsiSync().hangupJitsi?.();
-            postClassroomRoomActionOnUnload(classId, 'participants/leave');
+            postClassroomRoomAction(classId, 'participants/leave', {
+                keepalive: true,
+                body: JSON.stringify({
+                    connection_id: connectionIdRef.current,
+                }),
+            }).catch(() => undefined);
         };
 
         window.addEventListener('pagehide', sendLeave);
@@ -231,8 +204,9 @@ export default function useClassroomActions({
         return () => {
             window.removeEventListener('pagehide', sendLeave);
             window.removeEventListener('beforeunload', sendLeave);
+            sendLeave();
         };
-    }, [classId, isJoined, jitsiSync]);
+    }, [classId, jitsiSync]);
 
     useEffect(() => {
         if (!isJoined || !classId) {
@@ -279,12 +253,6 @@ export default function useClassroomActions({
     }, [classId, classroomData, isJoined]);
 
     useEffect(() => {
-        if (isJoined) {
-            didSendUnloadLeaveRef.current = false;
-        }
-    }, [isJoined]);
-
-    useEffect(() => {
         if (!isJoined) {
             return undefined;
         }
@@ -304,6 +272,16 @@ export default function useClassroomActions({
                 const nextCurrentParticipant = payload.participant;
                 const currentParticipant =
                     classroomData().currentParticipant;
+
+                if (
+                    payload.active_connection_id &&
+                    payload.active_connection_id !== connectionIdRef.current
+                ) {
+                    setJoinedElsewhere(true);
+                    leaveLocally();
+
+                    return;
+                }
 
                 if (!nextRoomIsLive && roomIsLive) {
                     setRoomIsLive(false);
@@ -385,6 +363,7 @@ export default function useClassroomActions({
         isModeratingParticipant,
         isStartingRoom,
         isStoppingRoom,
+        joinedElsewhere,
         roomAccess,
         roomIsLive,
         streamEndedByStaff,

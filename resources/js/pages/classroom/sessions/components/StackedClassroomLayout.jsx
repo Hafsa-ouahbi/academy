@@ -5,7 +5,6 @@ import ResourcesPanel from './ResourcesPanel';
 import ClassroomTabBar from './ClassroomTabBar';
 
 export default function StackedClassroomLayout({
-    videoStage,
     isTablet,
     isMobile,
     activeMobilePanel,
@@ -41,9 +40,7 @@ export default function StackedClassroomLayout({
         !showTabBar || activeMobilePanel === 'participants';
 
     return (
-        <div className="flex min-w-0 flex-1 flex-col gap-4">
-            {videoStage}
-
+        <>
             {/* Tablet only: original in-flow tab bar, directly
                 above the active panel. */}
             {isTablet && showTabBar && (
@@ -118,6 +115,6 @@ export default function StackedClassroomLayout({
                     variant="fixed"
                 />
             )}
-        </div>
+        </>
     );
 }

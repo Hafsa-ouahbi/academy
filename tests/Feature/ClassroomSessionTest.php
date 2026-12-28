@@ -231,3 +231,31 @@ test('the video room name is private and changes for each live session', functio
     expect($start())->not->toBe($first)
         ->and(ClassroomSession::query()->count())->toBe(1);
 });
+
+test('a person is only connected from the page they joined last', function () {
+    [$coach, $student, $formation] = makeClassroomFixture();
+
+    $this->actingAs($coach)
+        ->postJson(route('classroom.sessions.start', $formation->id), ['connection_id' => 'coach-page'])
+        ->assertOk();
+
+    $join = fn (string $page) => $this->actingAs($student)
+        ->postJson(route('classroom.sessions.participants.join', $formation->id), ['connection_id' => $page])
+        ->assertOk();
+    $leave = fn (string $page) => $this->actingAs($student)
+        ->postJson(route('classroom.sessions.participants.leave', $formation->id), ['connection_id' => $page])
+        ->assertOk();
+    $status = fn ($user) => $this->actingAs($user)
+        ->getJson(route('classroom.sessions.status', $formation->id))
+        ->assertOk();
+
+    $join('first-page');
+    $status($student)->assertJsonPath('active_connection_id', 'first-page');
+
+    $join('second-page');
+    $status($student)->assertJsonPath('active_connection_id', 'second-page');
+    $status($coach)->assertJsonPath('active_connection_id', 'coach-page');
+
+    $leave('first-page')->assertJsonPath('participant.is_online', true);
+    $leave('second-page')->assertJsonPath('participant.is_online', false);
+});

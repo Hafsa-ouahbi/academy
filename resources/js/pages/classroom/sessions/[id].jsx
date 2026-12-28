@@ -3,7 +3,10 @@ import { useMemo, useRef, useState } from 'react';
 import { cn } from '@/lib/utils';
 import ClassroomHeader from './components/ClassroomHeader';
 import ClassroomVideoStage from './components/ClassroomVideoStage';
-import DesktopClassroomLayout from './components/DesktopClassroomLayout';
+import {
+    DesktopParticipantsSidebar,
+    DesktopVideoPanels,
+} from './components/DesktopClassroomLayout';
 import StackedClassroomLayout from './components/StackedClassroomLayout';
 import { buildPendingClassroomState } from './classroomHelpers';
 import useBreakpoint from './hooks/useBreakpoint';
@@ -42,6 +45,7 @@ export default function ClassroomSession({
         isModeratingParticipant,
         isStartingRoom,
         isStoppingRoom,
+        joinedElsewhere,
         roomAccess,
         roomIsLive,
         streamEndedByStaff,
@@ -50,9 +54,6 @@ export default function ClassroomSession({
         classId: data.id,
         getClassroomData: () => classroomDataRef.current,
         getJitsiSync: () => jitsiSyncRef.current,
-        initialIsJoined: Boolean(
-            mappedClassroom.currentParticipant?.is_online && initialRoomIsLive,
-        ),
         initialRoomAccess: jitsiAccess
             ? {
                   room_name: jitsiAccess.room_name,
@@ -127,6 +128,7 @@ export default function ClassroomSession({
             session={mappedClassroom.session}
             jitsiAccess={jitsiAccessForRoom}
             streamEndedByStaff={streamEndedByStaff}
+            joinedElsewhere={joinedElsewhere}
             currentParticipant={currentParticipant}
             currentUser={mappedClassroom.currentUser}
             participants={participants}
@@ -189,55 +191,65 @@ export default function ClassroomSession({
                               ),
                     )}
                 >
-                    {!isFocusMode && isDesktop ? (
-                        <DesktopClassroomLayout
-                            videoStage={videoStage}
-                            resources={mappedClassroom.resources}
-                            messages={mappedClassroom.messages}
+                    {/* The video must keep this exact place in every layout:
+                        moving it makes React restart the call, which joins the
+                        same person again. */}
+                    <div
+                        className={cn(
+                            'flex min-w-0 flex-1 flex-col gap-4',
+                            isDesktop && 'h-full min-h-0',
+                        )}
+                    >
+                        {videoStage}
+
+                        {!isFocusMode && isDesktop && (
+                            <DesktopVideoPanels
+                                resources={mappedClassroom.resources}
+                                messages={mappedClassroom.messages}
+                                currentUser={mappedClassroom.currentUser}
+                                permissions={classroomPermissions}
+                                isUploadingResource={false}
+                                isDeletingResource={false}
+                                onUploadResource={disabledAction}
+                                onDeleteResource={disabledAction}
+                                isSendingMessage={false}
+                                onSendMessage={disabledAction}
+                            />
+                        )}
+
+                        {!isFocusMode && !isDesktop && (
+                            <StackedClassroomLayout
+                                isTablet={isTablet}
+                                isMobile={isMobile}
+                                activeMobilePanel={activeMobilePanel}
+                                onToggleMobilePanel={handleToggleMobilePanel}
+                                resources={mappedClassroom.resources}
+                                messages={mappedClassroom.messages}
+                                currentUser={mappedClassroom.currentUser}
+                                permissions={classroomPermissions}
+                                participants={participants}
+                                isUploadingResource={false}
+                                isDeletingResource={false}
+                                onUploadResource={disabledAction}
+                                onDeleteResource={disabledAction}
+                                isSendingMessage={false}
+                                onSendMessage={disabledAction}
+                                isModeratingParticipant={isModeratingParticipant}
+                                onModerateParticipant={handleModerateParticipant}
+                            />
+                        )}
+                    </div>
+
+                    {!isFocusMode && isDesktop && (
+                        <DesktopParticipantsSidebar
                             currentUser={mappedClassroom.currentUser}
                             permissions={classroomPermissions}
                             participants={participants}
                             selectedParticipant={selectedParticipant}
                             onSelectParticipant={setSelectedParticipant}
-                            isUploadingResource={false}
-                            isDeletingResource={false}
-                            onUploadResource={disabledAction}
-                            onDeleteResource={disabledAction}
-                            isSendingMessage={false}
-                            onSendMessage={disabledAction}
                             isModeratingParticipant={isModeratingParticipant}
                             onModerateParticipant={handleModerateParticipant}
                         />
-                    ) : !isFocusMode ? (
-                        <StackedClassroomLayout
-                            videoStage={videoStage}
-                            isTablet={isTablet}
-                            isMobile={isMobile}
-                            activeMobilePanel={activeMobilePanel}
-                            onToggleMobilePanel={handleToggleMobilePanel}
-                            resources={mappedClassroom.resources}
-                            messages={mappedClassroom.messages}
-                            currentUser={mappedClassroom.currentUser}
-                            permissions={classroomPermissions}
-                            participants={participants}
-                            isUploadingResource={false}
-                            isDeletingResource={false}
-                            onUploadResource={disabledAction}
-                            onDeleteResource={disabledAction}
-                            isSendingMessage={false}
-                            onSendMessage={disabledAction}
-                            isModeratingParticipant={isModeratingParticipant}
-                            onModerateParticipant={handleModerateParticipant}
-                        />
-                    ) : (
-                        <div
-                            className={cn(
-                                'flex min-w-0 flex-1 flex-col gap-4',
-                                isDesktop && 'h-full min-h-0',
-                            )}
-                        >
-                            {videoStage}
-                        </div>
                     )}
                 </div>
             </div>
