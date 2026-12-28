@@ -2,8 +2,12 @@
 
 namespace App\Http\Middleware;
 
+use App\Models\Concept;
+use App\Models\CourseEnrollment;
+use App\Models\Lesson;
+use App\Models\LessonCompletion;
+use App\Services\ConceptProgressionService;
 use Illuminate\Http\Request;
-use Illuminate\Support\Str;
 use Inertia\Middleware;
 
 class HandleInertiaRequests extends Middleware
@@ -27,25 +31,6 @@ class HandleInertiaRequests extends Middleware
         return parent::version($request);
     }
 
-    private function resolveAvatarUrl(?string $avatar): ?string
-    {
-        if (!$avatar || $avatar === 'null') {
-            return null;
-        }
-
-        if (Str::startsWith($avatar, ['http://', 'https://'])) {
-            return $avatar;
-        }
-
-        if (Str::startsWith($avatar, ['/storage/', 'storage/'])) {
-            return url(ltrim($avatar, '/'));
-        }
-
-        $centralHost = rtrim(env('CENTRAL_HOST_URL', url('/')), '/');
-
-        return $centralHost . '/storage/img/profile/' . ltrim($avatar, '/');
-    }
-
     /**
      * Define the props that are shared by default.
      *
@@ -56,15 +41,91 @@ class HandleInertiaRequests extends Middleware
     public function share(Request $request): array
     {
         $user = $request->user();
+        $user?->load('Roles:id,role');
+        $roles = $user
+            ? $user->Roles
+                ->pluck('role')
+                ->map(fn ($role) => strtolower((string) $role))
+                ->values()
+                ->all()
+            : [];
+
+        $isStaff = in_array('admin', $roles, true) || in_array('coach', $roles, true);
+        $isStudentView = $user !== null && in_array('student', $roles, true) && ! $isStaff;
+        $shouldComputeStudentMomentum = $isStudentView;
+
+        $studentMomentum = null;
+        if ($shouldComputeStudentMomentum) {
+            $completedLessonsCount = LessonCompletion::query()
+                ->where('student_id', $user->id)
+                ->count();
+
+            $enrolledCourseIds = CourseEnrollment::query()
+                ->where('course_enrollments.student_id', $user->id)
+                ->join('course_promotions', 'course_enrollments.course_promotion_id', '=', 'course_promotions.id')
+                ->pluck('course_promotions.course_id')
+                ->unique();
+
+            $conceptsQuery = Concept::query()
+                ->whereHas('course', function ($query) use ($enrolledCourseIds) {
+                    $query->where('status', '!=', 'archived');
+
+                    if ($enrolledCourseIds->isNotEmpty()) {
+                        $query->where(function ($q) use ($enrolledCourseIds) {
+                            $q->where('status', 'assigned')
+                                ->orWhereIn('id', $enrolledCourseIds);
+                        });
+                    }
+                })
+                ->with(['topics.lessons:id,topic_id']);
+
+            $concepts = $conceptsQuery->get(['id', 'course_id']);
+            $allLessonIds = $concepts
+                ->flatMap(fn (Concept $concept) => $concept->topics->flatMap(
+                    fn ($topic) => $topic->lessons->pluck('id'),
+                ))
+                ->unique();
+
+            $completedLessonMap = $allLessonIds->isNotEmpty()
+                ? LessonCompletion::query()
+                    ->where('student_id', $user->id)
+                    ->whereIn('lesson_id', $allLessonIds)
+                    ->pluck('lesson_id')
+                    ->flip()
+                : collect();
+
+            $completedConceptsCount = $concepts->filter(function (Concept $concept) use ($completedLessonMap): bool {
+                $lessons = $concept->topics->flatMap(fn ($topic) => $topic->lessons);
+
+                return $lessons->isNotEmpty()
+                    && $lessons->every(fn (Lesson $lesson) => $completedLessonMap->has($lesson->id));
+            })->count();
+
+            $totalConceptsCount = $concepts->count();
+            $overallPercent = $allLessonIds->isNotEmpty()
+                ? (int) round(($completedLessonMap->count() / $allLessonIds->count()) * 100)
+                : ($totalConceptsCount > 0
+                    ? (int) round(($completedConceptsCount / $totalConceptsCount) * 100)
+                    : 0);
+
+            $studentMomentum = [
+                'completed_lessons' => $completedLessonsCount,
+                'completed_concepts' => $completedConceptsCount,
+                'total_concepts' => $totalConceptsCount,
+                'overall_progress' => $overallPercent,
+                'total_xp' => app(ConceptProgressionService::class)->calculateStudentTotalXp($user->id),
+            ];
+        }
 
         return [
             ...parent::share($request),
             'name' => config('app.name'),
             'auth' => [
-                'user' => $user ? array_merge($user->toArray(), [
-                    'avatar' => $this->resolveAvatarUrl($user->avatar),
-                ]) : null,
+                'user' => $user,
+                'roles' => $roles,
             ],
+            'isStudentView' => $isStudentView,
+            'studentMomentum' => $studentMomentum,
             'sidebarOpen' => ! $request->hasCookie('sidebar_state') || $request->cookie('sidebar_state') === 'true',
         ];
     }
