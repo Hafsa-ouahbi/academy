@@ -3,6 +3,7 @@
 namespace App\Http\Middleware;
 
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
 use Inertia\Middleware;
 
 class HandleInertiaRequests extends Middleware
@@ -26,6 +27,25 @@ class HandleInertiaRequests extends Middleware
         return parent::version($request);
     }
 
+    private function resolveAvatarUrl(?string $avatar): ?string
+    {
+        if (!$avatar || $avatar === 'null') {
+            return null;
+        }
+
+        if (Str::startsWith($avatar, ['http://', 'https://'])) {
+            return $avatar;
+        }
+
+        if (Str::startsWith($avatar, ['/storage/', 'storage/'])) {
+            return url(ltrim($avatar, '/'));
+        }
+
+        $centralHost = rtrim(env('CENTRAL_HOST_URL', url('/')), '/');
+
+        return $centralHost . '/storage/img/profile/' . ltrim($avatar, '/');
+    }
+
     /**
      * Define the props that are shared by default.
      *
@@ -35,11 +55,15 @@ class HandleInertiaRequests extends Middleware
      */
     public function share(Request $request): array
     {
+        $user = $request->user();
+
         return [
             ...parent::share($request),
             'name' => config('app.name'),
             'auth' => [
-                'user' => $request->user(),
+                'user' => $user ? array_merge($user->toArray(), [
+                    'avatar' => $this->resolveAvatarUrl($user->avatar),
+                ]) : null,
             ],
             'sidebarOpen' => ! $request->hasCookie('sidebar_state') || $request->cookie('sidebar_state') === 'true',
         ];

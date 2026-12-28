@@ -489,7 +489,7 @@ class CourseConceptRoadmapController extends Controller
 
         Concept::create($data);
 
-        return redirect()->route('courses.concepts-roadmap.show', $course);
+        return redirect()->back();
     }
 
     public function updateConcept(Request $request, Course $course, Concept $concept): RedirectResponse
@@ -542,7 +542,7 @@ class CourseConceptRoadmapController extends Controller
 
         $concept->update($data);
 
-        return redirect()->route('courses.concepts-roadmap.show', $course);
+        return redirect()->back();
     }
 
     public function renameConcept(Request $request, Course $course, Concept $concept): RedirectResponse
@@ -570,7 +570,7 @@ class CourseConceptRoadmapController extends Controller
 
         $concept->delete();
 
-        return redirect()->route('courses.concepts-roadmap.show', $course);
+        return redirect()->back();
     }
 
     public function toggleConceptUnlock(Request $request, Course $course, Concept $concept): RedirectResponse

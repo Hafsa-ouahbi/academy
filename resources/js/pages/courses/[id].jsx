@@ -508,6 +508,7 @@ export default function CourseDetails({
         if (!selectedConcept) {
             form.post(storeConceptRoute(course.id).url, {
                 preserveScroll: true,
+                preserveState: true,
                 onSuccess: () => {
                     closeConceptModal();
                 },

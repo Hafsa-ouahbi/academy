@@ -8,7 +8,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
-#[Fillable(['course_id', 'title', 'icon', 'description', 'type', 'order_index', 'is_unlocked', 'is_released', 'required_xp'])]
+#[Fillable(['course_id', 'title', 'icon', 'emoji', 'description', 'type', 'order_index', 'is_unlocked', 'is_released', 'required_xp'])]
 class Concept extends Model
 {
     public function course(): BelongsTo
