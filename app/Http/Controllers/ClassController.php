@@ -7,6 +7,7 @@ use App\Models\ClassroomParticipant;
 use App\Models\ClassroomSession;
 use App\Models\User;
 use App\Services\ClassroomRecordingService;
+use App\Services\JitsiTokenService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -21,7 +22,6 @@ class ClassController extends Controller
     /**
      * Display a listing of the resource.
      */
-
     private function getLastCoach(Formation $class): ?User
     {
         return $class->coach;
@@ -47,13 +47,6 @@ class ClassController extends Controller
 
             return null;
         }
-    }
-
-    private function getWakatimeKey(User $user): ?string
-    {
-        $key = $user->getAttribute('wakatime_api_key');
-
-        return is_string($key) && $key !== '' ? $key : null;
     }
 
     private function userHasAnyRole(User $user, array $allowedRoles): bool
@@ -106,6 +99,63 @@ class ClassController extends Controller
         return 'classroom_session_live_'.$class->id;
     }
 
+    private function roomIsLive(Formation $class): bool
+    {
+        return $this->isLiveCacheValue(Cache::get($this->classroomLiveCacheKey($class)));
+    }
+
+    private function isLiveCacheValue(mixed $value): bool
+    {
+        if (is_bool($value)) {
+            return $value;
+        }
+
+        return is_array($value) && (bool) ($value['is_live'] ?? false);
+    }
+
+    private function putLiveRoom(Formation $class, User $user): void
+    {
+        $liveStatus = Cache::get($this->classroomLiveCacheKey($class));
+        $startedAt = is_array($liveStatus) && ! empty($liveStatus['started_at'])
+            ? $liveStatus['started_at']
+            : now()->toIso8601String();
+        $startedBy = is_array($liveStatus) && ! empty($liveStatus['started_by'])
+            ? $liveStatus['started_by']
+            : $user->id;
+
+        Cache::put($this->classroomLiveCacheKey($class), [
+            'is_live' => true,
+            'started_at' => $startedAt,
+            'started_by' => $startedBy,
+        ], now()->addSeconds(self::ONLINE_STALE_AFTER_SECONDS));
+    }
+
+    private function renewLiveRoom(Formation $class): void
+    {
+        $key = $this->classroomLiveCacheKey($class);
+        $liveStatus = Cache::get($key);
+
+        if (! is_array($liveStatus) || ! $this->isLiveCacheValue($liveStatus)) {
+            return;
+        }
+
+        Cache::put($key, [
+            'is_live' => true,
+            'started_at' => $liveStatus['started_at'] ?? now()->toIso8601String(),
+            'started_by' => $liveStatus['started_by'] ?? null,
+        ], now()->addSeconds(self::ONLINE_STALE_AFTER_SECONDS));
+    }
+
+    private function findClassroomSession(Formation $class): ?ClassroomSession
+    {
+        $roomName = $this->classroomRoomName($class);
+
+        return ClassroomSession::query()
+            ->where('external_group_id', $roomName)
+            ->orWhere('jitsi_room_name', $roomName)
+            ->first();
+    }
+
     private function classroomRoomName(Formation $class): string
     {
         return 'academy-class-'.$class->id;
@@ -151,13 +201,10 @@ class ClassController extends Controller
     private function getOrCreateClassroomSession(Formation $class, ?User $coach): ClassroomSession
     {
         $roomName = $this->classroomRoomName($class);
-
-        $session = ClassroomSession::where('external_group_id', $roomName)
-            ->orWhere('jitsi_room_name', $roomName)
-            ->first();
+        $session = $this->findClassroomSession($class);
 
         if (! $session) {
-            $session = new ClassroomSession();
+            $session = new ClassroomSession;
             $session->jitsi_room_name = $roomName;
         }
 
@@ -186,6 +233,10 @@ class ClassController extends Controller
         }
 
         foreach ($students as $student) {
+            if ($coach && (int) $student->id === (int) $coach->id) {
+                continue;
+            }
+
             $participants->push([$student, 'student']);
         }
 
@@ -196,10 +247,19 @@ class ClassController extends Controller
             ]);
         }
 
+        $keepIds = [];
+
         foreach ($participants as [$participantUser, $role]) {
+            $userId = (int) $participantUser->id;
+
+            if (isset($keepIds[$userId])) {
+                continue;
+            }
+
+            $keepIds[$userId] = true;
             $participant = ClassroomParticipant::firstOrNew([
                 'classroom_session_id' => $session->id,
-                'user_id' => $participantUser->id,
+                'user_id' => $userId,
             ]);
 
             $participant->role = $role;
@@ -212,6 +272,11 @@ class ClassController extends Controller
                 : (bool) $participant->can_share_screen;
             $participant->save();
         }
+
+        ClassroomParticipant::query()
+            ->where('classroom_session_id', $session->id)
+            ->when($keepIds !== [], fn ($query) => $query->whereNotIn('user_id', array_keys($keepIds)))
+            ->delete();
     }
 
     private function markStaleClassroomParticipantsOffline(ClassroomSession $session): void
@@ -292,23 +357,24 @@ class ClassController extends Controller
 
             $lastCoach = $this->getLastCoach($class);
             if ($lastCoach) {
-                $tmp["coach"] = $lastCoach["name"];
-                // check if the coach is already in coaches list to avoid dupplicates 
-                if (!in_array($lastCoach["name"], $coaches)) {
-                    $coaches[] = $lastCoach["name"];
+                $tmp['coach'] = $lastCoach['name'];
+                // check if the coach is already in coaches list to avoid dupplicates
+                if (! in_array($lastCoach['name'], $coaches)) {
+                    $coaches[] = $lastCoach['name'];
                 }
             }
             $studentNum = $this->getStudents($class)->count();
-            $tmp["id"] = $class->id;
-            $tmp["student_num"] = $studentNum;
-            $tmp["class"] = $class->class;
-            $tmp["promo"] = $class->promo;
-            $tmp["type"] = $class->type;
+            $tmp['id'] = $class->id;
+            $tmp['student_num'] = $studentNum;
+            $tmp['promo'] = $class->promo;
+            $tmp['name'] = $class->name;
+            $tmp['type'] = $class->type;
             $info[] = $tmp;
         }
+
         return Inertia::render('classes/index', [
-            "items" => array_values($info),
-            "coaches" => $coaches,
+            'items' => array_values($info),
+            'coaches' => $coaches,
         ]);
     }
 
@@ -335,7 +401,7 @@ class ClassController extends Controller
     {
 
         $class = $this->findFormation($id);
-        if (!$class) {
+        if (! $class) {
             return abort(404);
         }
 
@@ -346,41 +412,42 @@ class ClassController extends Controller
         $coach = $this->getLastCoach($class);
         // dd($coach);
         $data = [];
-        $data["id"] = $class->id;
-        $data["class"] = $class->class;
-        $data["promo"] = $class->promo;
-        $data["type"] = $class->type;
+        $data['id'] = $class->id;
+        $data['class'] = $class->class;
+        $data['promo'] = $class->promo;
+        $data['type'] = $class->type;
         if ($coach) {
-            $data["coach"] = $coach->name;
+            $data['coach'] = $coach->name;
         }
         if ($students) {
             foreach ($students as $key => $student) {
-                $data["students"][$key]["id"] = $student->id;
-                $data["students"][$key]["name"] = $student->name ?: 'Unknown';
-                $data["students"][$key]["avatar"] = $student->avatar;
-                $data["students"][$key]["field"] = $student->field;
-                $data["students"][$key]["status"] = $student->status;
-                $data["students"][$key]["promo"] = $class->promo;
-                $data["students"][$key]["type"] = $class->type;
-                $data["students"][$key]["class"] = $class->class;
-                $data["students"][$key]["avatar"] = $this->avatarUrl($student->avatar);
-                $data["students"][$key]["email"] = $student->email;
-                $data["students"][$key]["gh_url"] = $this->getGithub($student);
-                $data["students"][$key]["wakaKey"] = $this->getWakatimeKey($student);
+                $data['students'][$key]['id'] = $student->id;
+                $data['students'][$key]['name'] = $student->name ?: 'Unknown';
+                $data['students'][$key]['avatar'] = $student->avatar;
+                $data['students'][$key]['field'] = $student->field;
+                $data['students'][$key]['status'] = $student->status;
+                $data['students'][$key]['promo'] = $class->promo;
+                $data['students'][$key]['type'] = $class->type;
+                $data['students'][$key]['class'] = $class->class;
+                $data['students'][$key]['avatar'] = $this->avatarUrl($student->avatar);
+                $data['students'][$key]['email'] = $student->email;
+                $data['students'][$key]['gh_url'] = $this->getGithub($student);
             }
         }
-        $data["recordings"] = $recordingService->forClass($class, $user);
-        $data["permissions"] = [
-            "can_upload_recordings" => $recordingService->canUploadForClass($class, $user),
+        $data['recordings'] = $recordingService->forClass($class, $user);
+        $data['is_live'] = $this->roomIsLive($class);
+        $data['permissions'] = [
+            'can_upload_recordings' => $recordingService->canUploadForClass($class, $user),
+            'can_start_classroom' => $this->canStartClassroom($user, $class, $coach),
         ];
 
-        return Inertia::render("classes/[id]", ["data" => $data]);
+        return Inertia::render('classes/[id]', ['data' => $data]);
     }
 
-    public function classroomSession($id)
+    public function classroomSession($id, JitsiTokenService $jitsiTokens)
     {
         $class = $this->findFormation($id);
-        if (!$class) {
+        if (! $class) {
             return abort(404);
         }
 
@@ -390,27 +457,26 @@ class ClassController extends Controller
         $students = $this->getStudents($class);
         $coach = $this->getLastCoach($class);
         $data = [];
-        $data["id"] = $class->id;
-        $data["class"] = $class->class;
-        $data["promo"] = $class->promo;
-        $data["type"] = $class->type;
+        $data['id'] = $class->id;
+        $data['class'] = $class->class;
+        $data['promo'] = $class->promo;
+        $data['type'] = $class->type;
         if ($coach) {
-            $data["coach"] = $coach->name;
+            $data['coach'] = $coach->name;
         }
         if ($students) {
             foreach ($students as $key => $student) {
-                $data["students"][$key]["id"] = $student->id;
-                $data["students"][$key]["name"] = $student->name ?: 'Unknown';
-                $data["students"][$key]["avatar"] = $student->avatar;
-                $data["students"][$key]["field"] = $student->field;
-                $data["students"][$key]["status"] = $student->status;
-                $data["students"][$key]["promo"] = $class->promo;
-                $data["students"][$key]["type"] = $class->type;
-                $data["students"][$key]["class"] = $class->class;
-                $data["students"][$key]["avatar"] = $this->avatarUrl($student->avatar);
-                $data["students"][$key]["email"] = $student->email;
-                $data["students"][$key]["gh_url"] = $this->getGithub($student);
-                $data["students"][$key]["wakaKey"] = $this->getWakatimeKey($student);
+                $data['students'][$key]['id'] = $student->id;
+                $data['students'][$key]['name'] = $student->name ?: 'Unknown';
+                $data['students'][$key]['avatar'] = $student->avatar;
+                $data['students'][$key]['field'] = $student->field;
+                $data['students'][$key]['status'] = $student->status;
+                $data['students'][$key]['promo'] = $class->promo;
+                $data['students'][$key]['type'] = $class->type;
+                $data['students'][$key]['class'] = $class->class;
+                $data['students'][$key]['avatar'] = $this->avatarUrl($student->avatar);
+                $data['students'][$key]['email'] = $student->email;
+                $data['students'][$key]['gh_url'] = $this->getGithub($student);
             }
         }
 
@@ -419,7 +485,7 @@ class ClassController extends Controller
         $canStartRoom = $this->canStartClassroom($user, $class, $coach);
         $canRecord = $canStartRoom;
         $canShareScreen = $canStartRoom;
-        $roomIsLive = (bool) Cache::get($this->classroomLiveCacheKey($class), false);
+        $roomIsLive = $this->roomIsLive($class);
         $session = $this->getOrCreateClassroomSession($class, $coach);
         $this->syncClassroomParticipants($session, $class, $coach, $user);
         $this->markStaleClassroomParticipantsOffline($session);
@@ -466,9 +532,7 @@ class ClassController extends Controller
                 'host_is_online' => $roomIsLive,
                 'subject' => $classTitle ?: 'Classroom session',
                 'user_id' => $user->id,
-                'auth_enabled' => false,
-                'jwt' => null,
-                'expires_at' => null,
+                ...$jitsiTokens->forRoom($user, $roomName, $canStartRoom),
             ],
         ]);
     }
@@ -476,7 +540,7 @@ class ClassController extends Controller
     public function startClassroomSession($id): JsonResponse
     {
         $class = $this->findFormation($id);
-        if (!$class) {
+        if (! $class) {
             return abort(404);
         }
 
@@ -501,16 +565,7 @@ class ClassController extends Controller
             ])->save();
         }
 
-        $liveStatus = Cache::get($this->classroomLiveCacheKey($class));
-        $startedAt = is_array($liveStatus) && ! empty($liveStatus['started_at'])
-            ? $liveStatus['started_at']
-            : now()->toIso8601String();
-
-        Cache::put($this->classroomLiveCacheKey($class), [
-            'is_live' => true,
-            'started_at' => $startedAt,
-            'started_by' => $user->id,
-        ], now()->addHours(2));
+        $this->putLiveRoom($class, $user);
 
         return response()->json([
             'room_is_live' => true,
@@ -522,7 +577,7 @@ class ClassController extends Controller
     public function classroomSessionStatus($id): JsonResponse
     {
         $class = $this->findFormation($id);
-        if (!$class) {
+        if (! $class) {
             return abort(404);
         }
 
@@ -530,11 +585,11 @@ class ClassController extends Controller
         abort_unless($this->canAccessClass($user, $class), 403);
 
         $coach = $this->getLastCoach($class);
-        $roomIsLive = (bool) Cache::get($this->classroomLiveCacheKey($class), false);
-        $session = $this->getOrCreateClassroomSession($class, $coach);
-        $this->syncClassroomParticipants($session, $class, $coach, $user);
-        $session->load('participants.user');
-        $participants = $this->classroomParticipantsPayload($session, $user);
+        $roomIsLive = $this->roomIsLive($class);
+        $session = $this->findClassroomSession($class);
+        $participants = $session
+            ? $this->classroomParticipantsPayload($session, $user)
+            : collect();
 
         return response()->json([
             'room_is_live' => $roomIsLive,
@@ -547,7 +602,7 @@ class ClassController extends Controller
     public function stopClassroomSession($id): JsonResponse
     {
         $class = $this->findFormation($id);
-        if (!$class) {
+        if (! $class) {
             return abort(404);
         }
 
@@ -584,7 +639,7 @@ class ClassController extends Controller
     public function joinClassroomParticipant($id): JsonResponse
     {
         $class = $this->findFormation($id);
-        if (!$class) {
+        if (! $class) {
             return abort(404);
         }
 
@@ -615,7 +670,7 @@ class ClassController extends Controller
     public function leaveClassroomParticipant($id): JsonResponse
     {
         $class = $this->findFormation($id);
-        if (!$class) {
+        if (! $class) {
             return abort(404);
         }
 
@@ -647,7 +702,7 @@ class ClassController extends Controller
     public function heartbeatClassroomParticipant($id): JsonResponse
     {
         $class = $this->findFormation($id);
-        if (!$class) {
+        if (! $class) {
             return abort(404);
         }
 
@@ -655,8 +710,11 @@ class ClassController extends Controller
         abort_unless($this->canAccessClass($user, $class), 403);
 
         $coach = $this->getLastCoach($class);
-        $session = $this->getOrCreateClassroomSession($class, $coach);
-        $this->syncClassroomParticipants($session, $class, $coach, $user);
+        $session = $this->findClassroomSession($class);
+
+        if (! $session) {
+            abort(404);
+        }
 
         $participant = ClassroomParticipant::where('classroom_session_id', $session->id)
             ->where('user_id', $user->id)
@@ -668,6 +726,10 @@ class ClassController extends Controller
             'last_seen_at' => now(),
         ])->save();
 
+        if ($this->canStartClassroom($user, $class, $coach)) {
+            $this->renewLiveRoom($class);
+        }
+
         return response()->json([
             'participant' => $this->participantPayload($participant, $user),
         ]);
@@ -676,7 +738,7 @@ class ClassController extends Controller
     public function updateClassroomParticipantScreenShare(Request $request, $id, $participant): JsonResponse
     {
         $class = $this->findFormation($id);
-        if (!$class) {
+        if (! $class) {
             return abort(404);
         }
 

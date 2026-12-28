@@ -1,5 +1,21 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
+function dedupeParticipants(items) {
+    const seen = new Set();
+
+    return items.filter((participant) => {
+        const key = participant?.user_id ?? participant?.user?.id ?? participant?.id;
+
+        if (key === undefined || key === null || seen.has(key)) {
+            return false;
+        }
+
+        seen.add(key);
+
+        return true;
+    });
+}
+
 function upsertParticipant(items, nextParticipant) {
     if (!nextParticipant?.id) {
         return items;
@@ -75,7 +91,7 @@ return;
 
             setCurrentParticipant(mappedClassroom.currentParticipant ?? null);
 
-            setParticipants(mappedClassroom.participants ?? []);
+            setParticipants(dedupeParticipants(mappedClassroom.participants ?? []));
         });
 
         return () => {
@@ -102,10 +118,10 @@ return;
     const applyParticipantResponse = useCallback(
         (payload) => {
             if (Array.isArray(payload?.participants)) {
-                setParticipants(payload.participants);
+                setParticipants(dedupeParticipants(payload.participants));
             } else if (payload?.participant) {
                 setParticipants((items) =>
-                    upsertParticipant(items, payload.participant),
+                    dedupeParticipants(upsertParticipant(items, payload.participant)),
                 );
             }
 

@@ -139,22 +139,24 @@ export default function useClassroomActions({
                 const payload = await response.json();
                 setRoomIsLive(Boolean(payload.room_is_live));
                 classroomData().applyParticipantResponse?.(payload);
+                setIsJoined(true);
             } finally {
                 setIsStartingRoom(false);
             }
-        } else {
-            const response = await postClassroomRoomAction(
-                classId,
-                'participants/join',
-            );
 
-            if (response.ok) {
-                classroomData().applyParticipantResponse?.(
-                    await response.json(),
-                );
-            }
+            return;
         }
 
+        const response = await postClassroomRoomAction(
+            classId,
+            'participants/join',
+        );
+
+        if (!response.ok) {
+            return;
+        }
+
+        classroomData().applyParticipantResponse?.(await response.json());
         setIsJoined(true);
     }, [canStartRoom, classId, classroomData]);
 
@@ -203,10 +205,8 @@ export default function useClassroomActions({
             }
 
             didSendUnloadLeaveRef.current = true;
-            postClassroomRoomActionOnUnload(
-                classId,
-                canStartRoom && roomIsLive ? 'stop' : 'participants/leave',
-            );
+            jitsiSync().hangupJitsi?.();
+            postClassroomRoomActionOnUnload(classId, 'participants/leave');
         };
 
         window.addEventListener('pagehide', sendLeave);
@@ -216,7 +216,7 @@ export default function useClassroomActions({
             window.removeEventListener('pagehide', sendLeave);
             window.removeEventListener('beforeunload', sendLeave);
         };
-    }, [canStartRoom, classId, isJoined, roomIsLive]);
+    }, [classId, isJoined, jitsiSync]);
 
     useEffect(() => {
         if (!isJoined || !classId) {

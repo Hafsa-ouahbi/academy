@@ -96,6 +96,7 @@ export default function ClassroomSession({
     );
 
     const {
+        hangupJitsi,
         onJitsiApiReady,
         onJitsiApiDisposed,
         onJitsiMediaStateChange,
@@ -108,6 +109,7 @@ export default function ClassroomSession({
         onParticipantMediaChange: applyJitsiParticipantMediaPayload,
     });
     jitsiSyncRef.current = {
+        hangupJitsi,
         onJitsiApiReady,
         onJitsiApiDisposed,
         onJitsiMediaStateChange,
@@ -185,10 +187,6 @@ export default function ClassroomSession({
                         isJoined={isJoined}
                     />
                 )}
-
-                <div className="mx-4 mt-4 rounded-xl border border-amber-300/70 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200 md:mx-6">
-                    {mappedClassroom.pendingMessage}
-                </div>
 
                 <div
                     className={cn(

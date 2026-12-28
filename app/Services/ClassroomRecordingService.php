@@ -45,7 +45,7 @@ class ClassroomRecordingService
     }
 
     /**
-     * @param array<string, mixed> $data
+     * @param  array<string, mixed>  $data
      */
     public function createUploadedForClass(Formation $class, User $user, UploadedFile $video, array $data): ClassroomRecording
     {
@@ -90,6 +90,19 @@ class ClassroomRecordingService
 
             throw $exception;
         }
+    }
+
+    public function deleteRecording(ClassroomRecording $recording): void
+    {
+        $this->deleteStoredFile($recording->storage_disk, $recording->storage_path);
+
+        $thumbnailPath = trim((string) $recording->thumbnail_path);
+
+        if ($thumbnailPath !== '') {
+            Storage::disk('public')->delete($thumbnailPath);
+        }
+
+        $recording->delete();
     }
 
     public function canUploadForClass(Formation $class, User $user): bool
@@ -193,7 +206,7 @@ class ClassroomRecordingService
     }
 
     /**
-     * @param array<string, mixed> $data
+     * @param  array<string, mixed>  $data
      */
     public function updateRecording(ClassroomRecording $recording, array $data): ClassroomRecording
     {
@@ -475,6 +488,18 @@ class ClassroomRecordingService
                 ? route('classroom.sessions.show', $class->id, false)
                 : '/classroom/sessions/'.$class->id,
         ];
+    }
+
+    private function deleteStoredFile(?string $disk, ?string $path): void
+    {
+        $disk = trim((string) $disk);
+        $path = trim((string) $path);
+
+        if ($disk === '' || $path === '') {
+            return;
+        }
+
+        Storage::disk($disk)->delete($path);
     }
 
     private function hasStreamableSource(ClassroomRecording $recording): bool

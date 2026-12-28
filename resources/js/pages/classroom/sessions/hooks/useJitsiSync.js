@@ -57,6 +57,14 @@ export default function useJitsiSync({
         jitsiApiRef.current = api;
     }, []);
 
+    const hangupJitsi = useCallback(() => {
+        try {
+            jitsiApiRef.current?.executeCommand?.('hangup');
+        } catch {
+            // The page is going away; the conference leave is best-effort.
+        }
+    }, []);
+
     const onJitsiApiDisposed = useCallback(() => {
         jitsiApiRef.current = null;
         jitsiMediaStateRef.current = buildMediaState(participant);
@@ -113,12 +121,32 @@ export default function useJitsiSync({
 
     const syncJitsiParticipantUpdate = useCallback(
         (payload) => {
+            if (!isJoined || !jitsiApiRef.current) {
+                return !Object.hasOwn(payload, 'is_muted')
+                    && !Object.hasOwn(payload, 'is_camera_on')
+                    && !Object.hasOwn(payload, 'is_screen_sharing');
+            }
+
             if (Object.hasOwn(payload, 'is_muted')) {
-                executeJitsiCommand('toggleAudio');
+                const desiredMuted = Boolean(payload.is_muted);
+                const currentMuted = jitsiMediaStateRef.current.isAudioMuted;
+
+                if (typeof currentMuted === 'boolean' && currentMuted !== desiredMuted) {
+                    executeJitsiCommand('toggleAudio');
+                }
+
+                setJitsiMediaState({ isAudioMuted: desiredMuted });
             }
 
             if (Object.hasOwn(payload, 'is_camera_on')) {
-                executeJitsiCommand('toggleVideo');
+                const desiredVideoMuted = !payload.is_camera_on;
+                const currentVideoMuted = jitsiMediaStateRef.current.isVideoMuted;
+
+                if (typeof currentVideoMuted === 'boolean' && currentVideoMuted !== desiredVideoMuted) {
+                    executeJitsiCommand('toggleVideo');
+                }
+
+                setJitsiMediaState({ isVideoMuted: desiredVideoMuted });
             }
 
             if (Object.hasOwn(payload, 'is_screen_sharing')) {
@@ -127,11 +155,14 @@ export default function useJitsiSync({
 
             return true;
         },
-        [executeJitsiCommand, syncJitsiScreenShareState],
+        [executeJitsiCommand, isJoined, setJitsiMediaState, syncJitsiScreenShareState],
     );
 
     const stopScreenSharingForRevokedPermission = useCallback(() => {
-        executeJitsiCommand('toggleShareScreen');
+        if (jitsiMediaStateRef.current.isScreenSharing) {
+            executeJitsiCommand('toggleShareScreen');
+        }
+
         setJitsiMediaState({
             isScreenSharing: false,
         });
@@ -139,6 +170,7 @@ export default function useJitsiSync({
 
     return {
         executeJitsiCommand,
+        hangupJitsi,
         jitsiApiRef,
         jitsiMediaStateRef,
         onJitsiApiDisposed,

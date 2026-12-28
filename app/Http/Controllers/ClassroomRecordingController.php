@@ -6,8 +6,8 @@ use App\Models\Central\Formation;
 use App\Models\ClassroomRecording;
 use App\Models\User;
 use App\Services\ClassroomRecordingService;
-use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -147,7 +147,7 @@ class ClassroomRecordingController extends Controller
     ): JsonResponse {
         abort_unless($recordingService->canManageRecording($recording, $request->user()), 403);
 
-        $recording->delete();
+        $recordingService->deleteRecording($recording);
 
         return response()->json([
             'success' => true,
@@ -204,8 +204,7 @@ class ClassroomRecordingController extends Controller
         ClassroomRecording $recording,
         ClassroomRecordingService $recordingService,
         User $user,
-    ): array
-    {
+    ): array {
         return array_merge($recordingService->payload($recording, $user), [
             'session' => [
                 'id' => $recording->session?->id,
@@ -223,8 +222,7 @@ class ClassroomRecordingController extends Controller
         LengthAwarePaginator $recordings,
         ClassroomRecordingService $recordingService,
         User $user,
-    ): array
-    {
+    ): array {
         return [
             'data' => $recordings
                 ->getCollection()

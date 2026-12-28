@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { MicOff, MonitorPlay, UserRound } from 'lucide-react';
+import { MonitorPlay } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 const JITSI_SCRIPT_ID = 'jitsi-external-api';
@@ -80,15 +80,6 @@ function loadJitsiExternalApi(scriptUrl) {
     return jitsiScriptPromise;
 }
 
-function initials(name) {
-    return name
-        ?.split(' ')
-        .map((part) => part[0])
-        .join('')
-        .slice(0, 2)
-        .toUpperCase();
-}
-
 function applyJitsiIframePermissions(api) {
     const iframe = api.getIFrame?.();
 
@@ -104,53 +95,12 @@ function applyJitsiIframePermissions(api) {
     iframe.style.border = '0';
 }
 
-function VideoTile({ label, participant, isMain = false }) {
-    const isMuted = Boolean(participant?.is_muted);
-    const isOnline = participant?.is_online ?? true;
-
-    return (
-        <div
-            className={cn(
-                'relative overflow-hidden rounded-xl bg-neutral-900 ring-1 ring-white/10',
-                isMain ? 'min-h-[70px] flex-1' : 'aspect-video w-full',
-            )}
-        >
-            <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-gradient-to-br from-neutral-900 via-neutral-800 to-neutral-900 p-4 text-center">
-                <div className="flex size-14 items-center justify-center rounded-full bg-white/10">
-                    {participant?.user?.name ? (
-                        <span className="text-lg font-semibold text-white/80">
-                            {initials(participant.user.name)}
-                        </span>
-                    ) : (
-                        <UserRound className="size-7 text-white/50" />
-                    )}
-                </div>
-                {!isOnline && (
-                    <span className="text-xs text-white/40">Offline</span>
-                )}
-            </div>
-
-            <div className="absolute bottom-3 left-3 flex items-center gap-2">
-                <span className="rounded-md bg-black/60 px-2 py-1 text-xs font-medium text-white">
-                    {label}
-                </span>
-                {isMuted && (
-                    <span className="rounded-md bg-black/60 p-1 text-white">
-                        <MicOff className="size-3.5" />
-                    </span>
-                )}
-            </div>
-        </div>
-    );
-}
-
 export default function MainVideoArea({
     session,
     jitsiAccess,
     streamEndedByStaff = false,
     currentParticipant,
     currentUser,
-    participants = [],
     isFocusMode = false,
     isJoined = false,
     canJoin = false,
@@ -180,13 +130,9 @@ export default function MainVideoArea({
     const onJitsiApiReadyRef = useRef(onJitsiApiReady);
     const onJitsiApiDisposedRef = useRef(onJitsiApiDisposed);
     const onJitsiMediaStateChangeRef = useRef(onJitsiMediaStateChange);
-    const filmstripHiddenRef = useRef(false);
-    const filmstripHideTimeoutRef = useRef(null);
     const [jitsiStatus, setJitsiStatus] = useState('idle');
     const [jitsiError, setJitsiError] = useState(null);
 
-    const hostParticipant =
-        participants.find((item) => item.role === 'host') ?? participants[0];
     const canStartRoom = Boolean(
         jitsiAccess?.can_start_room || jitsiAccess?.is_host,
     );
@@ -201,26 +147,15 @@ export default function MainVideoArea({
         () => (showNativeRecordingControl ? ['recording'] : []),
         [showNativeRecordingControl],
     );
+    const requiresToken = Boolean(jitsiAccess?.auth_enabled);
     const hasValidJitsiConfig = Boolean(
-        jitsiDomain && jitsiScriptUrl && jitsiRoomName,
+        jitsiDomain &&
+            jitsiScriptUrl &&
+            jitsiRoomName &&
+            (!requiresToken || jitsiAccess?.jwt),
     );
 
-    const sidebarParticipants = participants
-        .filter((item) => item.id !== hostParticipant?.id)
-        .slice(0, 3);
-
-    while (sidebarParticipants.length < 3) {
-        sidebarParticipants.push(null);
-    }
-
     const disposeJitsi = useCallback(() => {
-        if (typeof window !== 'undefined') {
-            window.clearTimeout(filmstripHideTimeoutRef.current);
-        }
-
-        filmstripHideTimeoutRef.current = null;
-        filmstripHiddenRef.current = false;
-
         const api = jitsiApiRef.current;
 
         if (!api) {
@@ -317,6 +252,10 @@ export default function MainVideoArea({
                         disableDeepLinking: true,
                         disableInviteFunctions: true,
                         hideConferenceSubject: true,
+                        startWithTileView: true,
+                        filmstrip: {
+                            disabled: true,
+                        },
                         startWithAudioMuted: Boolean(
                             currentParticipantRef.current?.is_muted,
                         ),
@@ -342,7 +281,6 @@ export default function MainVideoArea({
                 );
 
                 jitsiApiRef.current = api;
-                filmstripHiddenRef.current = false;
                 applyJitsiIframePermissions(api);
                 setJitsiStatus('ready');
                 onJitsiApiReadyRef.current?.(api);
@@ -368,20 +306,6 @@ export default function MainVideoArea({
                 addJitsiListener('videoConferenceJoined', () => {
                     api.executeCommand?.('displayName', displayNameRef.current);
                     api.executeCommand?.('subject', subjectRef.current);
-
-                    window.clearTimeout(filmstripHideTimeoutRef.current);
-                    filmstripHideTimeoutRef.current = window.setTimeout(() => {
-                        if (
-                            cancelled ||
-                            filmstripHiddenRef.current ||
-                            jitsiApiRef.current !== api
-                        ) {
-                            return;
-                        }
-
-                        api.executeCommand?.('toggleFilmStrip');
-                        filmstripHiddenRef.current = true;
-                    }, 200);
                 });
                 addJitsiListener('videoMuteStatusChanged', ({ muted }) => {
                     onJitsiMediaStateChangeRef.current?.({
@@ -457,35 +381,10 @@ export default function MainVideoArea({
 
             <div
                 className={cn(
-                    'relative flex min-h-0 flex-1 flex-col gap-3 lg:flex-row',
+                    'relative min-h-0 flex-1',
                     isFocusMode ? 'p-0' : 'p-3',
                 )}
             >
-                <div className="flex min-h-0 flex-1 flex-col">
-                    <VideoTile
-                        label={
-                            hostParticipant?.user?.name
-                                ? `${hostParticipant.user.name} - Teacher`
-                                : 'Teacher'
-                        }
-                        participant={hostParticipant}
-                        isMain
-                    />
-                </div>
-
-                <div className="flex w-full shrink-0 flex-row gap-3 lg:w-[220px] lg:flex-col">
-                    {sidebarParticipants.map((participant, index) => (
-                        <VideoTile
-                            key={participant?.id ?? `placeholder-${index}`}
-                            label={
-                                participant?.user?.name ??
-                                `Participant ${index + 1}`
-                            }
-                            participant={participant}
-                        />
-                    ))}
-                </div>
-
                 <div
                     id="jitsi-container"
                     ref={jitsiContainerRef}
@@ -493,7 +392,7 @@ export default function MainVideoArea({
                         'absolute overflow-hidden bg-black shadow-2xl',
                         isFocusMode
                             ? 'inset-0 rounded-none border-0'
-                            : 'inset-3 rounded-xl border border-white/10',
+                            : 'inset-0 rounded-xl border border-white/10',
                     )}
                     aria-label="Jitsi classroom video"
                 >

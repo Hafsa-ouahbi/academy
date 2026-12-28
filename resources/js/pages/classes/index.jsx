@@ -64,11 +64,12 @@ const Classes = ({ items, coaches }) => {
                 ></Filter>
                 <div className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-3">
                     {data.map((e, i) => {
+                        console.log(e);
                         return (
                             <Link href={'classes/' +  e.id} to="class data">
                                 <Cards
                                     key={e.id}
-                                    classNum={e.class}
+                                    name={e.name ? e.name : '-'}
                                     formation={e.type ? e.type : 'class'}
                                     promo={e.promo ? e.promo : '?'}
                                     coach={e.coach ? e.coach : '?'}
