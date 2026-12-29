@@ -5,52 +5,32 @@ use App\Http\Controllers\CourseController;
 use App\Http\Controllers\ExerciseController;
 use App\Http\Controllers\StudentExerciseAttemptController;
 use App\Http\Controllers\StudentExerciseController;
+use App\Models\Exercise;
+use App\Services\Exercises\StudentExerciseVisibilityService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
 
-Route::middleware(['auth', 'verified'])->group(function () {
-    Route::get('courses', [CourseController::class, 'index'])
-        ->name('courses.index');
+Route::middleware(['auth', 'verified', 'role:admin,coach'])->group(function () {
+    Route::get('courses', [CourseController::class, 'index'])->name('courses.index');
+    Route::post('courses', [CourseController::class, 'store'])->name('courses.store');
+    Route::post('courses/{course}/update', [CourseController::class, 'update'])->name('courses.update.upload');
+    Route::put('courses/{course}', [CourseController::class, 'update'])->name('courses.update');
+    Route::patch('courses/{course}/status', [CourseController::class, 'updateStatus'])->name('courses.update-status');
+    Route::delete('courses/{course}', [CourseController::class, 'destroy'])->name('courses.destroy');
 
-    Route::post('courses', [CourseController::class, 'store'])
-        ->name('courses.store');
-
-    Route::post('courses/{course}/update', [CourseController::class, 'update'])
-        ->name('courses.update.upload');
-
-    Route::put('courses/{course}', [CourseController::class, 'update'])
-        ->name('courses.update');
-
-    Route::patch('courses/{course}/status', [CourseController::class, 'updateStatus'])
-        ->name('courses.update-status');
-
-    Route::delete('courses/{course}', [CourseController::class, 'destroy'])
-        ->name('courses.destroy');
-
-    Route::get('courses/{course}', [CourseConceptRoadmapController::class, 'show'])
-        ->name('courses.concepts-roadmap.show');
-
-    Route::post(
-        'courses/{course}/concepts-roadmap/concepts',
-        [CourseConceptRoadmapController::class, 'storeConcept'],
-    )->name('courses.concepts-roadmap.concepts.store');
-
-    Route::put(
-        'courses/{course}/concepts-roadmap/concepts/{concept}',
-        [CourseConceptRoadmapController::class, 'updateConcept'],
-    )->name('courses.concepts-roadmap.concepts.update');
-
-    Route::delete(
-        'courses/{course}/concepts-roadmap/concepts/{concept}',
-        [CourseConceptRoadmapController::class, 'destroyConcept'],
-    )->name('courses.concepts-roadmap.concepts.destroy');
+    Route::get('courses/{course}', [CourseConceptRoadmapController::class, 'show'])->name('courses.concepts-roadmap.show');
+    Route::post('courses/{course}/concepts-roadmap/concepts', [CourseConceptRoadmapController::class, 'storeConcept'])->name('courses.concepts-roadmap.concepts.store');
+    Route::put('courses/{course}/concepts-roadmap/concepts/{concept}', [CourseConceptRoadmapController::class, 'updateConcept'])->name('courses.concepts-roadmap.concepts.update');
+    Route::delete('courses/{course}/concepts-roadmap/concepts/{concept}', [CourseConceptRoadmapController::class, 'destroyConcept'])->name('courses.concepts-roadmap.concepts.destroy');
 
     Route::post(
         'topics/{topic}/exercises',
         [ExerciseController::class, 'store'],
     )->name('topics.exercises.store');
+});
 
+Route::middleware(['auth', 'verified'])->group(function () {
     // Student exercises page - serves Inertia view
     Route::get(
         'student/exercises',
@@ -67,7 +47,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
             if ($request->expectsJson()) {
                 return app(StudentExerciseController::class)->index(
                     $request,
-                    app(\App\Services\Exercises\StudentExerciseVisibilityService::class),
+                    app(StudentExerciseVisibilityService::class),
                 );
             }
 
@@ -93,7 +73,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     // Student exercise detail page - serves Inertia view
     Route::get(
         'student/exercises/{exercise}',
-        function (Request $request, \App\Models\Exercise $exercise) {
+        function (Request $request, Exercise $exercise) {
             abort_unless(
                 $request->user()
                     && $request->user()
@@ -107,13 +87,13 @@ Route::middleware(['auth', 'verified'])->group(function () {
                 return app(StudentExerciseController::class)->show(
                     $request,
                     $exercise,
-                    app(\App\Services\Exercises\StudentExerciseVisibilityService::class),
+                    app(StudentExerciseVisibilityService::class),
                 );
             }
 
-            $exerciseVisibility = app(\App\Services\Exercises\StudentExerciseVisibilityService::class);
+            $exerciseVisibility = app(StudentExerciseVisibilityService::class);
             $visibleExercise = $exerciseVisibility->visibleExerciseFor($request->user(), $exercise);
-            
+
             abort_unless($visibleExercise, 404);
 
             return Inertia::render('student/exercises/show', [

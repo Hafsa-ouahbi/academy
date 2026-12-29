@@ -2,13 +2,12 @@
 
 namespace App\Http\Controllers;
 
-
 use App\Models\Topic;
+use App\Services\Exercises\ExerciseClassEligibilityService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
-use App\Services\Exercises\ExerciseClassEligibilityService;
 
 class ExerciseController extends Controller
 {
@@ -49,7 +48,7 @@ class ExerciseController extends Controller
                 'integer',
                 'min:1',
                 Rule::unique('exercises', 'order_index')
-                    ->where(fn($query) => $query->where(
+                    ->where(fn ($query) => $query->where(
                         'topic_id',
                         $topic->id,
                     )),
@@ -117,7 +116,7 @@ class ExerciseController extends Controller
             ],
         ]);
 
-        $validator->after(function ($validator) use ($request, $coach, $classEligibility,): void {
+        $validator->after(function ($validator) use ($request, $coach, $classEligibility): void {
             if ($validator->errors()->isNotEmpty()) {
                 return;
             }
@@ -170,7 +169,7 @@ class ExerciseController extends Controller
             }
 
             $classIds = collect($request->input('class_ids', []))
-                ->map(fn($classId) => (int) $classId)
+                ->map(fn ($classId) => (int) $classId)
                 ->unique()
                 ->values();
 
@@ -245,7 +244,6 @@ class ExerciseController extends Controller
         return back()->with('success', 'Exercise saved successfully.');
     }
 
-
     private function validateBrowserCorrectionRules(
         $validator,
         Request $request,
@@ -315,7 +313,6 @@ class ExerciseController extends Controller
         }
     }
 
-
     private function validateGithubActionsConfiguration(
         $validator,
         Request $request,
@@ -339,10 +336,6 @@ class ExerciseController extends Controller
         }
     }
 
-
-
-
-
     private function ensureCanManageExercises(Request $request)
     {
         $user = $request->user();
@@ -350,8 +343,8 @@ class ExerciseController extends Controller
         abort_unless(
             $user
                 && $user->Roles()
-                ->whereIn('role', ['admin', 'coach', 'super_admin'])
-                ->exists(),
+                    ->whereIn('role', ['admin', 'coach'])
+                    ->exists(),
             403,
         );
 

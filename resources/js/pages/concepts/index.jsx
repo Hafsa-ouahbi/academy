@@ -71,6 +71,7 @@ export default function Concept() {
     const {
         concept: serverConcept,
         topics: serverTopics = [],
+        quizzes = [],
         publishableClasses = [],
         errors = {},
     } = usePage().props;
@@ -261,7 +262,9 @@ export default function Concept() {
                     />
 
                     <TopicWorkspace
+                        concept={concept}
                         topic={activeTopic}
+                        quizzes={quizzes}
                         publishableClasses={publishableClasses}
                         onUpdateTopic={(updates) => {
                             if (!activeTopic) return;
