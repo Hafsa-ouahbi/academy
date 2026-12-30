@@ -27,6 +27,16 @@ function makeIntegrationUser(string $roleName): User
     ]);
 }
 
+function attachIntegrationStudentToCoach(User $student, User $coach): void
+{
+    $class = centralFormation([
+        'name' => 'Integration-Class-'.$coach->id,
+        'user_id' => (string) $coach->id,
+    ]);
+    assignCentralCoach($coach, $class);
+    assignCentralStudent($student, $class);
+}
+
 function makeIntegrationRoadmapFixture(
     User $coach,
     string $engine = 'browser',
@@ -115,6 +125,7 @@ function makeIntegrationRoadmapFixture(
 test('passing browser exercise syncs approved submission, grants XP, and unlocks the next roadmap concept', function () {
     $coach = makeIntegrationUser('coach');
     $student = makeIntegrationUser('student');
+    attachIntegrationStudentToCoach($student, $coach);
     $fixture = makeIntegrationRoadmapFixture($coach, 'browser', 100, 100);
 
     // Initially Concept 2 is xp_locked and inaccessible
@@ -166,6 +177,7 @@ test('passing browser exercise syncs approved submission, grants XP, and unlocks
 test('passing signed github callback syncs approved submission, grants XP, and unlocks the next roadmap concept', function () {
     $coach = makeIntegrationUser('coach');
     $student = makeIntegrationUser('student');
+    attachIntegrationStudentToCoach($student, $coach);
     $fixture = makeIntegrationRoadmapFixture($coach, 'github_actions', 120, 100);
     $token = (string) Str::uuid();
 
@@ -226,6 +238,7 @@ test('passing signed github callback syncs approved submission, grants XP, and u
 test('failed attempt leaves concept locked with 0 XP and subsequent failure after a pass preserves approved status, XP, and unlock', function () {
     $coach = makeIntegrationUser('coach');
     $student = makeIntegrationUser('student');
+    attachIntegrationStudentToCoach($student, $coach);
     $fixture = makeIntegrationRoadmapFixture($coach, 'browser', 100, 100);
 
     // 1. Initial failing attempt keeps Concept 2 locked and awards 0 XP
@@ -300,6 +313,7 @@ test('failed attempt leaves concept locked with 0 XP and subsequent failure afte
 test('student cannot resubmit an already approved exercise to overwrite submission or double-earn XP', function () {
     $coach = makeIntegrationUser('coach');
     $student = makeIntegrationUser('student');
+    attachIntegrationStudentToCoach($student, $coach);
     $fixture = makeIntegrationRoadmapFixture($coach, 'browser', 100, 100);
 
     $submission = ExerciseSubmission::query()->create([
@@ -339,6 +353,7 @@ test('student cannot resubmit an already approved exercise to overwrite submissi
 test('rejected quiz questions are excluded from showConcept and completeQuiz scoring, and locked roadmap concepts redact title and description', function () {
     $coach = makeIntegrationUser('coach');
     $student = makeIntegrationUser('student');
+    attachIntegrationStudentToCoach($student, $coach);
     $fixture = makeIntegrationRoadmapFixture($coach, 'browser', 100, 100);
 
     // Locked concepts (xp_locked and schedule_locked) redact both title and description on roadmap
@@ -444,4 +459,108 @@ test('rejected quiz questions are excluded from showConcept and completeQuiz sco
             'answers' => [],
         ])
         ->assertSessionHasErrors('quiz');
+});
+
+test('coach can approve or refuse student submissions and approved XP cannot be changed or removed', function () {
+    $coach = makeIntegrationUser('coach');
+    $otherCoach = makeIntegrationUser('coach');
+    $student = makeIntegrationUser('student');
+    attachIntegrationStudentToCoach($student, $coach);
+    $fixture = makeIntegrationRoadmapFixture($coach, 'browser', 100, 100);
+
+    // 1. Refuse flow keeps XP at 0 and keeps Concept 2 locked
+    $pendingRefuse = ExerciseSubmission::query()->create([
+        'student_id' => $student->id,
+        'exercise_id' => $fixture['exercise']->id,
+        'code_text' => 'Needs improvement',
+        'status' => 'pending',
+        'xp_earned' => 0,
+        'submitted_at' => now(),
+    ]);
+
+    // Student and non-owner coach cannot review
+    $this->actingAs($student)
+        ->patchJson(route('courses.concepts.submissions.review', [
+            $fixture['course'],
+            $fixture['firstConcept'],
+            $pendingRefuse,
+        ]), ['status' => 'approved'])
+        ->assertRedirect('/dashboard');
+
+    $this->actingAs($otherCoach)
+        ->patchJson(route('courses.concepts.submissions.review', [
+            $fixture['course'],
+            $fixture['firstConcept'],
+            $pendingRefuse,
+        ]), ['status' => 'approved'])
+        ->assertForbidden();
+
+    $this->actingAs($coach)
+        ->patchJson(route('courses.concepts.submissions.review', [
+            $fixture['course'],
+            $fixture['firstConcept'],
+            $pendingRefuse,
+        ]), [
+            'status' => 'refused',
+            'feedback' => 'Missing semantic tags',
+        ])
+        ->assertOk()
+        ->assertJsonPath('submission.status', 'refused')
+        ->assertJsonPath('submission.xp_earned', 0);
+
+    $this->actingAs($student)
+        ->get(route('courses.concepts.show', [$fixture['course'], $fixture['xpLockedConcept']]))
+        ->assertForbidden();
+
+    // 2. Approve flow grants XP and unlocks Concept 2
+    $pendingApprove = ExerciseSubmission::query()->create([
+        'student_id' => $student->id,
+        'exercise_id' => $fixture['exercise']->id,
+        'code_text' => '<main>Clean solution</main>',
+        'status' => 'pending',
+        'xp_earned' => 0,
+        'submitted_at' => now(),
+    ]);
+
+    $this->actingAs($coach)
+        ->patchJson(route('courses.concepts.submissions.review', [
+            $fixture['course'],
+            $fixture['firstConcept'],
+            $pendingApprove,
+        ]), [
+            'status' => 'approved',
+            'feedback' => 'Great work!',
+        ])
+        ->assertOk()
+        ->assertJsonPath('submission.status', 'approved')
+        ->assertJsonPath('submission.xp_earned', 100);
+
+    $this->actingAs($student)
+        ->get(route('courses.concepts.show', [$fixture['course'], $fixture['xpLockedConcept']]))
+        ->assertOk();
+
+    // 3. Re-approving (even if reward changes) or trying to refuse must NOT remove or alter XP
+    $fixture['exercise']->update(['xp_reward' => 250]);
+
+    $this->actingAs($coach)
+        ->patchJson(route('courses.concepts.submissions.review', [
+            $fixture['course'],
+            $fixture['firstConcept'],
+            $pendingApprove,
+        ]), ['status' => 'approved'])
+        ->assertOk()
+        ->assertJsonPath('submission.status', 'approved')
+        ->assertJsonPath('submission.xp_earned', 100);
+
+    $this->actingAs($coach)
+        ->patchJson(route('courses.concepts.submissions.review', [
+            $fixture['course'],
+            $fixture['firstConcept'],
+            $pendingApprove,
+        ]), ['status' => 'refused'])
+        ->assertUnprocessable();
+
+    $pendingApprove->refresh();
+    expect($pendingApprove->status)->toBe('approved')
+        ->and($pendingApprove->xp_earned)->toBe(100);
 });

@@ -36,6 +36,7 @@ export default function RoadmapTopBar({
     onToggleStatusOverlay,
     isListOpen = false,
     onToggleList,
+    pendingSubmissionsCount = 0,
     searchQuery = '',
     onSearchChange,
     typeFilter = 'all',
@@ -223,7 +224,15 @@ export default function RoadmapTopBar({
                                                 }`}
                                             >
                                                 <List className="size-3.5" />
-                                                Concepts List
+                                                <span>Concepts List</span>
+                                                {pendingSubmissionsCount >
+                                                    0 && (
+                                                    <span className="rounded-full bg-amber-400 px-1.5 py-0.5 text-[10px] font-bold text-zinc-950 tabular-nums">
+                                                        {
+                                                            pendingSubmissionsCount
+                                                        }
+                                                    </span>
+                                                )}
                                             </Button>
                                         </>
                                     )}

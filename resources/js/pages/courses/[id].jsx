@@ -44,10 +44,14 @@ export default function CourseDetails({
     studentTotalXp = 0,
     activeWeekPlan = null,
     weekPlans = [],
+    exerciseSubmissions = [],
 }) {
     const { auth } = usePage().props;
     const roles = auth?.roles ?? [];
-    const isStaff = roles.includes('admin') || roles.includes('coach');
+    const isStaff =
+        roles.includes('admin') ||
+        roles.includes('super_admin') ||
+        roles.includes('coach');
     const isStudentView =
         (typeof propIsStudentView === 'boolean'
             ? propIsStudentView
@@ -58,6 +62,10 @@ export default function CourseDetails({
         () => course?.concepts ?? [],
     );
     const [localWeekPlans, setLocalWeekPlans] = useState(() => weekPlans);
+    const [localSubmissions, setLocalSubmissions] = useState(
+        () => exerciseSubmissions,
+    );
+    const [reviewingSubmissionId, setReviewingSubmissionId] = useState(null);
     const [selectedConcept, setSelectedConcept] = useState(null);
     const [isConceptModalOpen, setIsConceptModalOpen] = useState(false);
     const [conceptToDelete, setConceptToDelete] = useState(null);
@@ -90,6 +98,79 @@ export default function CourseDetails({
     useEffect(() => {
         setLocalWeekPlans(weekPlans);
     }, [weekPlans]);
+
+    useEffect(() => {
+        setLocalSubmissions(exerciseSubmissions);
+    }, [exerciseSubmissions]);
+
+    const pendingSubmissionsCount = useMemo(
+        () =>
+            localSubmissions.filter((item) => item.status === 'pending').length,
+        [localSubmissions],
+    );
+
+    const handleReviewSubmission = async (
+        submission,
+        nextStatus,
+        feedbackText = '',
+    ) => {
+        if (!submission?.id || reviewingSubmissionId === submission.id) {
+            return;
+        }
+
+        if (submission.status === 'approved') {
+            toast.info('Already approved — XP points are locked.');
+            return;
+        }
+
+        setReviewingSubmissionId(submission.id);
+
+        try {
+            const response = await fetch(
+                `/courses/${course.id}/concepts/${submission.concept_id}/submissions/${submission.id}/review`,
+                {
+                    method: 'PATCH',
+                    credentials: 'same-origin',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        Accept: 'application/json',
+                        'X-Requested-With': 'XMLHttpRequest',
+                        'X-XSRF-TOKEN': getXsrfToken(),
+                    },
+                    body: JSON.stringify({
+                        status: nextStatus,
+                        feedback: feedbackText,
+                    }),
+                },
+            );
+
+            const data = await response.json().catch(() => ({}));
+
+            if (!response.ok || !data?.submission) {
+                throw new Error(
+                    data?.message || 'Unable to review submission.',
+                );
+            }
+
+            setLocalSubmissions((prev) =>
+                prev.map((item) =>
+                    item.id === submission.id
+                        ? { ...item, ...data.submission }
+                        : item,
+                ),
+            );
+            toast.success(
+                data.message ||
+                    (nextStatus === 'approved'
+                        ? 'Submission approved!'
+                        : 'Submission refused.'),
+            );
+        } catch (error) {
+            toast.error(error?.message || 'Unable to review submission.');
+        } finally {
+            setReviewingSubmissionId(null);
+        }
+    };
 
     const localActiveWeekPlan = useMemo(
         () =>
@@ -635,6 +716,7 @@ export default function CourseDetails({
                         }
                         isListOpen={isListOpen}
                         onToggleList={() => setIsListOpen((prev) => !prev)}
+                        pendingSubmissionsCount={pendingSubmissionsCount}
                         searchQuery={searchQuery}
                         onSearchChange={setSearchQuery}
                         typeFilter={typeFilter}
@@ -761,6 +843,9 @@ export default function CourseDetails({
                         allConcepts={concepts}
                         isListOpen={isListOpen}
                         onCloseList={() => setIsListOpen(false)}
+                        exerciseSubmissions={localSubmissions}
+                        reviewingSubmissionId={reviewingSubmissionId}
+                        onReviewSubmission={handleReviewSubmission}
                         activeWeekPlan={localActiveWeekPlan}
                         weekPlans={localWeekPlans}
                         onEditWeekPlan={(planId) =>

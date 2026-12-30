@@ -56,7 +56,7 @@ class CourseConceptRoadmapController extends Controller
         $onlyApprovedQuizzes = ! $canManage || $isStudentPreview;
         $previewTopicId = $request->integer('topic') ?: null;
 
-        $this->progression->ensureCourseAccessible($course, $canManage);
+        $this->progression->ensureCourseAccessible($course, $canManage, $request->user());
 
         $concepts = $this->progression->loadCourseConceptsForUser(
             $course,
@@ -276,6 +276,9 @@ class CourseConceptRoadmapController extends Controller
             'isStudentPreview' => $isStudentPreview,
             'builderUrl' => $isStudentPreview ? route('concept.edit', $concept) : null,
             'initialTopicId' => $previewTopicId,
+            'coachSubmissions' => ($canManage && ! $isStudentPreview)
+                ? $this->serializeSubmissionsForCoach($course, $concept)
+                : [],
         ]);
     }
 
@@ -327,7 +330,7 @@ class CourseConceptRoadmapController extends Controller
     private function renderRoadmap(Request $request, $id, bool $canManage): Response
     {
         $course = Course::findOrFail($id);
-        $this->progression->ensureCourseAccessible($course, $canManage);
+        $this->progression->ensureCourseAccessible($course, $canManage, $request->user());
 
         $celebration = null;
 
@@ -412,6 +415,9 @@ class CourseConceptRoadmapController extends Controller
             'studentTotalXp' => $this->progression->calculateStudentTotalXp($user?->id),
             'activeWeekPlan' => $weekPlanPayload['activeWeekPlan'],
             'weekPlans' => $weekPlanPayload['weekPlans'],
+            'exerciseSubmissions' => $canManage
+                ? $this->serializeSubmissionsForCoach($course)
+                : [],
         ]);
     }
 
@@ -996,6 +1002,129 @@ class CourseConceptRoadmapController extends Controller
             'course' => $course->id,
             'concept' => $concept->id,
         ]);
+    }
+
+    public function reviewExerciseSubmission(
+        Request $request,
+        Course $course,
+        Concept $concept,
+        ExerciseSubmission $submission,
+    ): RedirectResponse|JsonResponse {
+        $this->ensureCanManageCourses($request);
+        $this->ensureOwnsCourse($request, $course);
+        abort_unless((int) $concept->course_id === (int) $course->id, 404);
+
+        $submission->loadMissing('exercise.topic');
+        abort_unless((int) $submission->exercise?->topic?->concept_id === (int) $concept->id, 404);
+
+        $validated = $request->validate([
+            'status' => ['required', 'string', 'in:approved,rejected,refused'],
+            'feedback' => ['nullable', 'string', 'max:2000'],
+        ]);
+
+        $updatedSubmission = DB::transaction(function () use ($submission, $validated): ExerciseSubmission {
+            /** @var ExerciseSubmission $locked */
+            $locked = ExerciseSubmission::query()
+                ->with('exercise')
+                ->whereKey($submission->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($locked->status === 'approved') {
+                if ($validated['status'] === 'approved') {
+                    return $locked;
+                }
+
+                throw ValidationException::withMessages([
+                    'status' => 'An already approved submission cannot be refused or have its XP removed.',
+                ]);
+            }
+
+            $feedback = array_key_exists('feedback', $validated) && trim((string) ($validated['feedback'] ?? '')) !== ''
+                ? trim((string) $validated['feedback'])
+                : $locked->feedback;
+
+            $isApproved = $validated['status'] === 'approved';
+
+            $locked->forceFill([
+                'status' => $validated['status'],
+                'xp_earned' => $isApproved
+                    ? max(0, (int) ($locked->exercise?->xp_reward ?? 0))
+                    : 0,
+                'feedback' => $feedback,
+                'reviewed_at' => now(),
+            ])->save();
+
+            return $locked->fresh();
+        });
+
+        if ($request->expectsJson()) {
+            return response()->json([
+                'submission' => [
+                    'id' => (int) $updatedSubmission->id,
+                    'status' => $updatedSubmission->status,
+                    'xp_earned' => (int) $updatedSubmission->xp_earned,
+                    'feedback' => $updatedSubmission->feedback,
+                    'reviewed_at' => $updatedSubmission->reviewed_at?->toISOString(),
+                ],
+                'message' => $updatedSubmission->status === 'approved'
+                    ? 'Submission approved and XP credited.'
+                    : 'Submission marked as refused.',
+            ]);
+        }
+
+        return back();
+    }
+
+    private function serializeSubmissionsForCoach(Course $course, ?Concept $concept = null): array
+    {
+        $submissions = ExerciseSubmission::query()
+            ->whereHas('exercise.topic.concept', function ($query) use ($course, $concept) {
+                $query->where('course_id', $course->id);
+
+                if ($concept) {
+                    $query->where('concepts.id', $concept->id);
+                }
+            })
+            ->with(['exercise.topic.concept:id,title,order_index'])
+            ->latest('id')
+            ->get();
+
+        if ($submissions->isEmpty()) {
+            return [];
+        }
+
+        $studentIds = $submissions->pluck('student_id')->filter()->unique()->values();
+        $studentsById = $studentIds->isNotEmpty()
+            ? User::query()->whereIn('id', $studentIds)->get(['id', 'name', 'email'])->keyBy('id')
+            : collect();
+
+        return $submissions->map(function (ExerciseSubmission $submission) use ($studentsById): array {
+            $student = $studentsById->get((int) $submission->student_id);
+            $exercise = $submission->exercise;
+            $topic = $exercise?->topic;
+            $submissionConcept = $topic?->concept;
+
+            return [
+                'id' => (int) $submission->id,
+                'student_id' => (int) $submission->student_id,
+                'student_name' => $student?->name ?? 'Student #'.$submission->student_id,
+                'student_email' => $student?->email,
+                'exercise_id' => (int) $submission->exercise_id,
+                'exercise_title' => $exercise?->title ?? 'Exercise',
+                'xp_reward' => (int) ($exercise?->xp_reward ?? 0),
+                'concept_id' => (int) ($submissionConcept?->id ?? 0),
+                'concept_title' => $submissionConcept?->title ?? 'Concept',
+                'topic_title' => $topic?->title ?? 'Lesson',
+                'code_text' => $submission->code_text,
+                'submission_url' => $submission->submission_url,
+                'status' => $submission->status,
+                'xp_earned' => (int) ($submission->xp_earned ?? 0),
+                'feedback' => $submission->feedback,
+                'submitted_at' => $submission->submitted_at?->toISOString(),
+                'reviewed_at' => $submission->reviewed_at?->toISOString(),
+            ];
+        })->values()->all();
     }
 
     public function completeQuiz(

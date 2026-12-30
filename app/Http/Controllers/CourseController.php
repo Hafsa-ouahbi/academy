@@ -3,8 +3,8 @@
 namespace App\Http\Controllers;
 
 use App\Models\Course;
-use App\Models\CourseEnrollment;
 use App\Models\User;
+use App\Services\ConceptProgressionService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Schema;
@@ -16,6 +16,10 @@ use Inertia\Response;
 
 class CourseController extends Controller
 {
+    public function __construct(
+        private readonly ConceptProgressionService $progression,
+    ) {}
+
     public function index(Request $request): Response
     {
         $canManage = $this->canManageCourses($request);
@@ -31,14 +35,7 @@ class CourseController extends Controller
         if ($canManage && $manager) {
             $coursesQuery->where('created_by', $manager->id);
         } else {
-            $enrolledCourseIds = $request->user()
-                ? CourseEnrollment::query()
-                    ->where('course_enrollments.student_id', $request->user()->id)
-                    ->join('course_promotions', 'course_enrollments.course_promotion_id', '=', 'course_promotions.id')
-                    ->pluck('course_promotions.course_id')
-                : collect();
-
-            $coursesQuery->whereIn('status', ['assigned', 'published']);
+            $this->progression->scopeCoursesForStudent($coursesQuery, $request->user());
         }
 
         return Inertia::render('courses/index', [
@@ -144,7 +141,7 @@ class CourseController extends Controller
     {
         $manager = $this->courseManager($request);
 
-        return $this->userHasAnyRole($manager, ['admin', 'coach']);
+        return $this->userHasAnyRole($manager, ['admin', 'super_admin', 'coach']);
     }
 
     private function ensureCanManageCourses(Request $request): void

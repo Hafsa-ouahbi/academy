@@ -201,6 +201,9 @@ test('coach cannot assign a concept to two different weeks and can reassign afte
 test('student roadmap view masks locked concept titles across concepts and weekPlans', function () {
     $coach = createUserWithRole('coach');
     $student = createUserWithRole('student');
+    $class = centralFormation(['name' => 'WeekPlan-Class-'.$coach->id, 'user_id' => (string) $coach->id]);
+    assignCentralCoach($coach, $class);
+    assignCentralStudent($student, $class);
     [$course, $concepts] = createCourseWithConcepts($coach, 3);
 
     $this->actingAs($coach)

@@ -64,15 +64,8 @@ class HandleInertiaRequests extends Middleware
                 ->unique();
 
             $conceptsQuery = Concept::query()
-                ->whereHas('course', function ($query) use ($enrolledCourseIds) {
-                    $query->where('status', '!=', 'archived');
-
-                    if ($enrolledCourseIds->isNotEmpty()) {
-                        $query->where(function ($q) use ($enrolledCourseIds) {
-                            $q->where('status', 'assigned')
-                                ->orWhereIn('id', $enrolledCourseIds);
-                        });
-                    }
+                ->whereHas('course', function ($query) use ($user) {
+                    app(ConceptProgressionService::class)->scopeCoursesForStudent($query, $user);
                 })
                 ->with(['topics.lessons:id,topic_id']);
 

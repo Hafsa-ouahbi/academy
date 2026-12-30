@@ -27,6 +27,9 @@ export default function ConceptsRoadmap({
     allConcepts = [],
     isListOpen = false,
     onCloseList,
+    exerciseSubmissions = [],
+    reviewingSubmissionId = null,
+    onReviewSubmission,
     activeWeekPlan = null,
     weekPlans = [],
     onEditWeekPlan,
@@ -659,6 +662,9 @@ export default function ConceptsRoadmap({
                         concepts={allConcepts}
                         weekPlans={weekPlans}
                         activeWeekPlan={activeWeekPlan}
+                        exerciseSubmissions={exerciseSubmissions}
+                        reviewingSubmissionId={reviewingSubmissionId}
+                        onReviewSubmission={onReviewSubmission}
                         releasingConceptId={releasingConceptId}
                         isBulkSaving={isSavingAccess}
                         onToggleRelease={onToggleReleaseConcept}

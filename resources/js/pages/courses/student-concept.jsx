@@ -68,6 +68,8 @@ export default function StudentConcept({
     nextConcept = null,
     studentTotalXp = 0,
     quizResult = null,
+    canManage = false,
+    coachSubmissions = [],
     isStudentPreview = false,
     builderUrl = null,
     initialTopicId = null,
@@ -84,6 +86,8 @@ export default function StudentConcept({
     });
     const [completingLessonId, setCompletingLessonId] = useState(null);
     const [completingExerciseId, setCompletingExerciseId] = useState(null);
+    const [reviewingSubmissionId, setReviewingSubmissionId] = useState(null);
+    const [coachFeedbacks, setCoachFeedbacks] = useState({});
     const [exerciseSolutions, setExerciseSolutions] = useState({});
     const [openQuizId, setOpenQuizId] = useState(null);
     const [quizAnswers, setQuizAnswers] = useState({});
@@ -196,6 +200,38 @@ export default function StudentConcept({
                     }
                 },
                 onFinish: () => setCompletingExerciseId(null),
+            },
+        );
+    };
+
+    const handleReviewSubmission = (submission, status) => {
+        if (!submission?.id || reviewingSubmissionId === submission.id) {
+            return;
+        }
+
+        if (submission.status === 'approved') {
+            toast.info('Already approved — XP points are locked.');
+            return;
+        }
+
+        setReviewingSubmissionId(submission.id);
+
+        router.patch(
+            `/courses/${course.id}/concepts/${concept.id}/submissions/${submission.id}/review`,
+            {
+                status,
+                feedback: coachFeedbacks[submission.id] ?? '',
+            },
+            {
+                preserveScroll: true,
+                onSuccess: () => {
+                    toast.success(
+                        status === 'approved'
+                            ? 'Submission approved and XP credited!'
+                            : 'Submission marked as refused.',
+                    );
+                },
+                onFinish: () => setReviewingSubmissionId(null),
             },
         );
     };
@@ -956,6 +992,166 @@ export default function StudentConcept({
                                             </div>
                                         </section>
                                     )}
+
+                                    {canManage &&
+                                        !isStudentPreview &&
+                                        coachSubmissions.length > 0 && (
+                                            <section className="rounded-2xl border border-border bg-card p-5 shadow-xs">
+                                                <h3 className="mb-3 flex items-center gap-2 text-sm font-semibold text-foreground">
+                                                    <CheckCircle2 className="size-4 text-alpha" />
+                                                    Coach Submission Review (
+                                                    {coachSubmissions.length})
+                                                </h3>
+                                                <div className="space-y-3">
+                                                    {coachSubmissions.map(
+                                                        (submission) => {
+                                                            const isApproved =
+                                                                submission.status ===
+                                                                'approved';
+                                                            const isRefused =
+                                                                submission.status ===
+                                                                    'rejected' ||
+                                                                submission.status ===
+                                                                    'refused';
+                                                            const isBusy =
+                                                                reviewingSubmissionId ===
+                                                                submission.id;
+
+                                                            return (
+                                                                <div
+                                                                    key={
+                                                                        submission.id
+                                                                    }
+                                                                    className="space-y-2.5 rounded-xl border border-border/80 bg-background/70 p-3.5 text-xs"
+                                                                >
+                                                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                                                        <div>
+                                                                            <p className="font-semibold text-foreground">
+                                                                                {
+                                                                                    submission.student_name
+                                                                                }
+                                                                            </p>
+                                                                            <p className="text-[11px] text-muted-foreground">
+                                                                                {
+                                                                                    submission.exercise_title
+                                                                                }
+                                                                            </p>
+                                                                        </div>
+                                                                        <span
+                                                                            className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                                                                                isApproved
+                                                                                    ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400'
+                                                                                    : isRefused
+                                                                                      ? 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
+                                                                                      : 'bg-amber-500/15 text-amber-800 dark:text-amber-300'
+                                                                            }`}
+                                                                        >
+                                                                            {isApproved
+                                                                                ? `Approved (+${submission.xp_earned} XP)`
+                                                                                : isRefused
+                                                                                  ? 'Refused'
+                                                                                  : `Pending (+${submission.xp_reward} XP)`}
+                                                                        </span>
+                                                                    </div>
+
+                                                                    {(submission.code_text ||
+                                                                        submission.submission_url) && (
+                                                                        <div className="rounded-lg border border-border/70 bg-background px-3 py-2 font-mono text-[11px] break-all text-foreground">
+                                                                            {submission.code_text ||
+                                                                                submission.submission_url}
+                                                                        </div>
+                                                                    )}
+
+                                                                    {isApproved ? (
+                                                                        <p className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
+                                                                            <Lock className="size-3" />
+                                                                            XP
+                                                                            locked
+                                                                            at{' '}
+                                                                            {
+                                                                                submission.xp_earned
+                                                                            }{' '}
+                                                                            XP
+                                                                        </p>
+                                                                    ) : (
+                                                                        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                                                                            <input
+                                                                                type="text"
+                                                                                value={
+                                                                                    coachFeedbacks[
+                                                                                        submission
+                                                                                            .id
+                                                                                    ] ??
+                                                                                    submission.feedback ??
+                                                                                    ''
+                                                                                }
+                                                                                onChange={(
+                                                                                    e,
+                                                                                ) =>
+                                                                                    setCoachFeedbacks(
+                                                                                        (
+                                                                                            prev,
+                                                                                        ) => ({
+                                                                                            ...prev,
+                                                                                            [submission.id]:
+                                                                                                e
+                                                                                                    .target
+                                                                                                    .value,
+                                                                                        }),
+                                                                                    )
+                                                                                }
+                                                                                placeholder="Optional review feedback…"
+                                                                                className="h-9 flex-1 rounded-lg border border-border bg-background px-3 text-xs text-foreground"
+                                                                            />
+                                                                            <div className="flex items-center gap-2">
+                                                                                <Button
+                                                                                    type="button"
+                                                                                    size="sm"
+                                                                                    disabled={
+                                                                                        isBusy
+                                                                                    }
+                                                                                    onClick={() =>
+                                                                                        handleReviewSubmission(
+                                                                                            submission,
+                                                                                            'approved',
+                                                                                        )
+                                                                                    }
+                                                                                    className="rounded-lg bg-emerald-500 text-white hover:bg-emerald-600"
+                                                                                >
+                                                                                    Approve
+                                                                                    (+
+                                                                                    {
+                                                                                        submission.xp_reward
+                                                                                    }{' '}
+                                                                                    XP)
+                                                                                </Button>
+                                                                                <Button
+                                                                                    type="button"
+                                                                                    size="sm"
+                                                                                    variant="outline"
+                                                                                    disabled={
+                                                                                        isBusy
+                                                                                    }
+                                                                                    onClick={() =>
+                                                                                        handleReviewSubmission(
+                                                                                            submission,
+                                                                                            'refused',
+                                                                                        )
+                                                                                    }
+                                                                                    className="rounded-lg border-rose-500/40 text-rose-700 hover:bg-rose-500/10 dark:text-rose-300"
+                                                                                >
+                                                                                    Refuse
+                                                                                </Button>
+                                                                            </div>
+                                                                        </div>
+                                                                    )}
+                                                                </div>
+                                                            );
+                                                        },
+                                                    )}
+                                                </div>
+                                            </section>
+                                        )}
 
                                     {activeTopic.exercises?.length > 0 && (
                                         <section className="rounded-2xl border border-border bg-card p-5 shadow-xs">

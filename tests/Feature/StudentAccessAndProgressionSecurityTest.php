@@ -25,6 +25,16 @@ function makeUserWithRole(string $roleName): User
     ]);
 }
 
+function linkStudentToCoachClass(User $student, User $coach): void
+{
+    $class = centralFormation([
+        'name' => 'Class-'.$coach->id,
+        'user_id' => (string) $coach->id,
+    ]);
+    assignCentralCoach($coach, $class);
+    assignCentralStudent($student, $class);
+}
+
 function makeCourseFixture(User $owner, string $status = 'assigned'): array
 {
     $course = Course::create([
@@ -133,6 +143,7 @@ function makeCourseFixture(User $owner, string $status = 'assigned'): array
 test('student is blocked from draft courses across index, roadmap, concept, learn, and lesson notes', function () {
     $coach = makeUserWithRole('coach');
     $student = makeUserWithRole('student');
+    linkStudentToCoachClass($student, $coach);
     $draft = makeCourseFixture($coach, 'draft');
     $published = makeCourseFixture($coach, 'assigned');
 
@@ -173,6 +184,7 @@ test('student is blocked from draft courses across index, roadmap, concept, lear
 test('student cannot bypass locked concepts across concept show, learn route, actions, or lesson notes', function () {
     $coach = makeUserWithRole('coach');
     $student = makeUserWithRole('student');
+    linkStudentToCoachClass($student, $coach);
     $fixture = makeCourseFixture($coach, 'assigned');
     $course = $fixture['course'];
 
@@ -226,6 +238,7 @@ test('student cannot bypass locked concepts across concept show, learn route, ac
 test('empty exercise submissions are rejected with 422', function () {
     $coach = makeUserWithRole('coach');
     $student = makeUserWithRole('student');
+    linkStudentToCoachClass($student, $coach);
     $fixture = makeCourseFixture($coach, 'assigned');
 
     $this->actingAs($student)
@@ -246,6 +259,7 @@ test('empty exercise submissions are rejected with 422', function () {
 test('submitted exercise stays pending with 0 XP and only unlocks next concept once approved', function () {
     $coach = makeUserWithRole('coach');
     $student = makeUserWithRole('student');
+    linkStudentToCoachClass($student, $coach);
     $fixture = makeCourseFixture($coach, 'assigned');
 
     $this->actingAs($student)
@@ -290,6 +304,7 @@ test('submitted exercise stays pending with 0 XP and only unlocks next concept o
 test('coach refused exercise submission preserves refused status and cannot auto approve on resubmit', function () {
     $coach = makeUserWithRole('coach');
     $student = makeUserWithRole('student');
+    linkStudentToCoachClass($student, $coach);
     $fixture = makeCourseFixture($coach, 'assigned');
 
     foreach (['rejected', 'refused'] as $refusedStatus) {
@@ -330,6 +345,7 @@ test('coach refused exercise submission preserves refused status and cannot auto
 test('unapproved and empty quizzes cannot be viewed or passed for XP by students', function () {
     $coach = makeUserWithRole('coach');
     $student = makeUserWithRole('student');
+    linkStudentToCoachClass($student, $coach);
     $fixture = makeCourseFixture($coach, 'assigned');
 
     $draftQuiz = Quiz::create([
@@ -431,4 +447,55 @@ test('unapproved and empty quizzes cannot be viewed or passed for XP by students
     $this->actingAs($student)
         ->get(route('courses.concepts.show', [$fixture['course'], $fixture['xpLockedConcept']]))
         ->assertOk();
+});
+
+test('students only see and open courses assigned to their own class', function () {
+    $coachA = makeUserWithRole('coach');
+    $coachB = makeUserWithRole('coach');
+    $studentA = makeUserWithRole('student');
+    $unassignedStudent = makeUserWithRole('student');
+
+    linkStudentToCoachClass($studentA, $coachA);
+
+    $classACourse = makeCourseFixture($coachA, 'assigned');
+    $classBCourse = makeCourseFixture($coachB, 'assigned');
+
+    // Student with no class/enrollment sees 0 courses and is blocked from both courses
+    $this->actingAs($unassignedStudent)
+        ->get(route('courses.index'))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page->has('courses', 0));
+
+    $this->actingAs($unassignedStudent)
+        ->get(route('courses.concepts-roadmap.show', $classACourse['course']))
+        ->assertForbidden();
+
+    // Student A sees only Class A's course, never Class B's assigned course
+    $this->actingAs($studentA)
+        ->get(route('courses.index'))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->has('courses', 1)
+            ->where('courses.0.id', $classACourse['course']->id)
+        );
+
+    $this->actingAs($studentA)
+        ->get(route('courses.concepts-roadmap.show', $classACourse['course']))
+        ->assertOk();
+
+    $this->actingAs($studentA)
+        ->get(route('courses.concepts-roadmap.show', $classBCourse['course']))
+        ->assertForbidden();
+
+    $this->actingAs($studentA)
+        ->get(route('student.courses.show', $classBCourse['course']))
+        ->assertForbidden();
+
+    $this->actingAs($studentA)
+        ->get(route('courses.concepts.show', [$classBCourse['course'], $classBCourse['unlockedConcept']]))
+        ->assertForbidden();
+
+    $this->actingAs($studentA)
+        ->get(route('courses.learn.concepts.show', [$classBCourse['course'], $classBCourse['unlockedConcept']]))
+        ->assertForbidden();
 });

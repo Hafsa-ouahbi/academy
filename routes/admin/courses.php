@@ -40,6 +40,7 @@ Route::middleware(['auth', 'verified', 'role:admin,super_admin,coach'])->group(f
     Route::patch('courses/{course}/concepts/{concept}', [CourseConceptRoadmapController::class, 'renameConcept'])->name('courses.concepts.rename');
     Route::put('courses/{course}/concepts-roadmap/concepts/{concept}', [CourseConceptRoadmapController::class, 'updateConcept'])->name('courses.concepts-roadmap.concepts.update');
     Route::delete('courses/{course}/concepts-roadmap/concepts/{concept}', [CourseConceptRoadmapController::class, 'destroyConcept'])->name('courses.concepts-roadmap.concepts.destroy');
+    Route::patch('courses/{course}/concepts/{concept}/submissions/{submission}/review', [CourseConceptRoadmapController::class, 'reviewExerciseSubmission'])->name('courses.concepts.submissions.review');
 
     Route::post(
         'topics/{topic}/exercises',

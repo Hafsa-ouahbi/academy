@@ -26,6 +26,9 @@ export default function ConceptsListDrawer({
     concepts = [],
     weekPlans = [],
     activeWeekPlan = null,
+    exerciseSubmissions = [],
+    reviewingSubmissionId = null,
+    onReviewSubmission,
     releasingConceptId = null,
     isBulkSaving = false,
     onToggleRelease,
@@ -41,6 +44,8 @@ export default function ConceptsListDrawer({
         () => activeWeekPlan?.id ?? null,
     );
     const [activatingWeekId, setActivatingWeekId] = useState(null);
+    const [submissionFilter, setSubmissionFilter] = useState('pending');
+    const [submissionFeedbacks, setSubmissionFeedbacks] = useState({});
 
     useEffect(() => {
         if (!open) {
@@ -75,6 +80,28 @@ export default function ConceptsListDrawer({
         [concepts],
     );
     const lockedCount = concepts.length - unlockedCount;
+
+    const pendingSubmissionsCount = useMemo(
+        () =>
+            exerciseSubmissions.filter((item) => item.status === 'pending')
+                .length,
+        [exerciseSubmissions],
+    );
+
+    const filteredSubmissions = useMemo(() => {
+        if (submissionFilter === 'all') {
+            return exerciseSubmissions;
+        }
+        if (submissionFilter === 'refused') {
+            return exerciseSubmissions.filter(
+                (item) =>
+                    item.status === 'rejected' || item.status === 'refused',
+            );
+        }
+        return exerciseSubmissions.filter(
+            (item) => item.status === submissionFilter,
+        );
+    }, [exerciseSubmissions, submissionFilter]);
 
     const indexedConcepts = useMemo(
         () =>
@@ -198,7 +225,9 @@ export default function ConceptsListDrawer({
                                     <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
                                         {drawerTab === 'concepts'
                                             ? 'Manage student access across all roadmap steps.'
-                                            : 'Curate weekly plans and jump directly to steps.'}
+                                            : drawerTab === 'weeks'
+                                              ? 'Curate weekly plans and jump directly to steps.'
+                                              : 'Approve student exercise submissions or mark them refused.'}
                                     </p>
                                 </div>
                                 <button
@@ -211,11 +240,11 @@ export default function ConceptsListDrawer({
                                 </button>
                             </div>
 
-                            <div className="grid grid-cols-2 gap-1 rounded-xl border border-zinc-200/80 bg-zinc-100/80 p-1 dark:border-zinc-800 dark:bg-zinc-900/80">
+                            <div className="grid grid-cols-3 gap-1 rounded-xl border border-zinc-200/80 bg-zinc-100/80 p-1 dark:border-zinc-800 dark:bg-zinc-900/80">
                                 <button
                                     type="button"
                                     onClick={() => setDrawerTab('concepts')}
-                                    className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+                                    className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-medium transition ${
                                         drawerTab === 'concepts'
                                             ? 'bg-white text-zinc-900 shadow-xs dark:bg-zinc-950 dark:text-zinc-100'
                                             : 'text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200'
@@ -231,7 +260,7 @@ export default function ConceptsListDrawer({
                                 <button
                                     type="button"
                                     onClick={() => setDrawerTab('weeks')}
-                                    className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+                                    className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-medium transition ${
                                         drawerTab === 'weeks'
                                             ? 'bg-white text-zinc-900 shadow-xs dark:bg-zinc-950 dark:text-zinc-100'
                                             : 'text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200'
@@ -241,6 +270,30 @@ export default function ConceptsListDrawer({
                                     <span>Weeks</span>
                                     <span className="rounded-full bg-zinc-200/70 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums dark:bg-zinc-800">
                                         {weekPlans.length}
+                                    </span>
+                                </button>
+
+                                <button
+                                    type="button"
+                                    onClick={() => setDrawerTab('submissions')}
+                                    className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-medium transition ${
+                                        drawerTab === 'submissions'
+                                            ? 'bg-white text-zinc-900 shadow-xs dark:bg-zinc-950 dark:text-zinc-100'
+                                            : 'text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200'
+                                    }`}
+                                >
+                                    <CheckCircle2 className="size-3.5 text-amber-500" />
+                                    <span>Review</span>
+                                    <span
+                                        className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold tabular-nums ${
+                                            pendingSubmissionsCount > 0
+                                                ? 'bg-amber-400 text-zinc-950'
+                                                : 'bg-zinc-200/70 dark:bg-zinc-800'
+                                        }`}
+                                    >
+                                        {pendingSubmissionsCount > 0
+                                            ? pendingSubmissionsCount
+                                            : exerciseSubmissions.length}
                                     </span>
                                 </button>
                             </div>
@@ -475,7 +528,7 @@ export default function ConceptsListDrawer({
                                     </div>
                                 )}
                             </>
-                        ) : (
+                        ) : drawerTab === 'weeks' ? (
                             /* Weeks Management Tab — Sticky Action Bar + Vertical Accordion */
                             <>
                                 <div className="flex items-center justify-between gap-3 border-b border-zinc-200 px-5 py-3 dark:border-zinc-800">
@@ -762,6 +815,208 @@ export default function ConceptsListDrawer({
                                                 </div>
                                             );
                                         })
+                                    )}
+                                </div>
+                            </>
+                        ) : (
+                            <>
+                                <div className="flex flex-wrap gap-1.5 border-b border-zinc-200 px-5 py-3 dark:border-zinc-800">
+                                    {[
+                                        { key: 'pending', label: 'Pending' },
+                                        { key: 'approved', label: 'Approved' },
+                                        { key: 'refused', label: 'Refused' },
+                                        { key: 'all', label: 'All' },
+                                    ].map((pill) => (
+                                        <button
+                                            key={pill.key}
+                                            type="button"
+                                            onClick={() =>
+                                                setSubmissionFilter(pill.key)
+                                            }
+                                            className={`rounded-lg px-2.5 py-1 text-xs font-medium transition ${
+                                                submissionFilter === pill.key
+                                                    ? 'bg-amber-400 font-semibold text-zinc-950 shadow-xs'
+                                                    : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200/70 dark:bg-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800'
+                                            }`}
+                                        >
+                                            {pill.label}
+                                        </button>
+                                    ))}
+                                </div>
+
+                                <div className="flex-1 space-y-2.5 overflow-y-auto px-5 py-3">
+                                    {filteredSubmissions.length === 0 ? (
+                                        <div className="rounded-xl border border-dashed border-zinc-200 px-4 py-10 text-center dark:border-zinc-800">
+                                            <p className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                                                No {submissionFilter}{' '}
+                                                submissions
+                                            </p>
+                                            <p className="mt-1 text-[11px] text-zinc-500 dark:text-zinc-400">
+                                                Student exercise solutions
+                                                submitted here will appear for
+                                                approval.
+                                            </p>
+                                        </div>
+                                    ) : (
+                                        filteredSubmissions.map(
+                                            (submission) => {
+                                                const isApproved =
+                                                    submission.status ===
+                                                    'approved';
+                                                const isRefused =
+                                                    submission.status ===
+                                                        'rejected' ||
+                                                    submission.status ===
+                                                        'refused';
+                                                const isBusy =
+                                                    reviewingSubmissionId ===
+                                                    submission.id;
+
+                                                return (
+                                                    <div
+                                                        key={submission.id}
+                                                        className="space-y-2.5 rounded-xl border border-zinc-200/80 bg-zinc-50/70 p-3 text-xs dark:border-zinc-800/80 dark:bg-zinc-900/60"
+                                                    >
+                                                        <div className="flex items-start justify-between gap-2">
+                                                            <div className="min-w-0">
+                                                                <p className="truncate font-semibold text-zinc-900 dark:text-zinc-100">
+                                                                    {
+                                                                        submission.student_name
+                                                                    }
+                                                                </p>
+                                                                <p className="truncate text-[11px] text-zinc-500 dark:text-zinc-400">
+                                                                    {
+                                                                        submission.concept_title
+                                                                    }{' '}
+                                                                    ·{' '}
+                                                                    {
+                                                                        submission.exercise_title
+                                                                    }
+                                                                </p>
+                                                            </div>
+                                                            <span
+                                                                className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                                                                    isApproved
+                                                                        ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400'
+                                                                        : isRefused
+                                                                          ? 'bg-rose-500/15 text-rose-700 dark:text-rose-400'
+                                                                          : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                                                                }`}
+                                                            >
+                                                                {isApproved
+                                                                    ? `Approved (+${submission.xp_earned} XP)`
+                                                                    : isRefused
+                                                                      ? 'Refused'
+                                                                      : `Pending (+${submission.xp_reward} XP)`}
+                                                            </span>
+                                                        </div>
+
+                                                        {(submission.code_text ||
+                                                            submission.submission_url) && (
+                                                            <div className="rounded-lg border border-zinc-200/80 bg-white px-2.5 py-2 font-mono text-[11px] break-all text-zinc-700 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-300">
+                                                                {submission.code_text ||
+                                                                    submission.submission_url}
+                                                            </div>
+                                                        )}
+
+                                                        {!isApproved && (
+                                                            <input
+                                                                type="text"
+                                                                value={
+                                                                    submissionFeedbacks[
+                                                                        submission
+                                                                            .id
+                                                                    ] ??
+                                                                    submission.feedback ??
+                                                                    ''
+                                                                }
+                                                                onChange={(e) =>
+                                                                    setSubmissionFeedbacks(
+                                                                        (
+                                                                            prev,
+                                                                        ) => ({
+                                                                            ...prev,
+                                                                            [submission.id]:
+                                                                                e
+                                                                                    .target
+                                                                                    .value,
+                                                                        }),
+                                                                    )
+                                                                }
+                                                                placeholder="Optional coach feedback…"
+                                                                className="h-8 w-full rounded-lg border border-zinc-200 bg-white px-2.5 text-[11px] text-zinc-900 placeholder:text-zinc-400 focus:border-amber-400 focus:outline-none dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-100"
+                                                            />
+                                                        )}
+
+                                                        {isApproved ? (
+                                                            <p className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
+                                                                <Lock className="size-3" />
+                                                                XP locked at{' '}
+                                                                {
+                                                                    submission.xp_earned
+                                                                }{' '}
+                                                                XP
+                                                            </p>
+                                                        ) : (
+                                                            <div className="flex items-center gap-2">
+                                                                <button
+                                                                    type="button"
+                                                                    disabled={
+                                                                        isBusy
+                                                                    }
+                                                                    onClick={(
+                                                                        e,
+                                                                    ) => {
+                                                                        e.preventDefault();
+                                                                        e.stopPropagation();
+                                                                        onReviewSubmission?.(
+                                                                            submission,
+                                                                            'approved',
+                                                                            submissionFeedbacks[
+                                                                                submission
+                                                                                    .id
+                                                                            ] ??
+                                                                                '',
+                                                                        );
+                                                                    }}
+                                                                    className="inline-flex h-7 flex-1 items-center justify-center gap-1 rounded-lg bg-emerald-500 px-2.5 text-[11px] font-semibold text-white transition hover:bg-emerald-600 disabled:opacity-50"
+                                                                >
+                                                                    Approve (+
+                                                                    {
+                                                                        submission.xp_reward
+                                                                    }{' '}
+                                                                    XP)
+                                                                </button>
+                                                                <button
+                                                                    type="button"
+                                                                    disabled={
+                                                                        isBusy
+                                                                    }
+                                                                    onClick={(
+                                                                        e,
+                                                                    ) => {
+                                                                        e.preventDefault();
+                                                                        e.stopPropagation();
+                                                                        onReviewSubmission?.(
+                                                                            submission,
+                                                                            'refused',
+                                                                            submissionFeedbacks[
+                                                                                submission
+                                                                                    .id
+                                                                            ] ??
+                                                                                '',
+                                                                        );
+                                                                    }}
+                                                                    className="inline-flex h-7 flex-1 items-center justify-center gap-1 rounded-lg border border-rose-500/40 bg-rose-500/10 px-2.5 text-[11px] font-semibold text-rose-700 transition hover:bg-rose-500/20 disabled:opacity-50 dark:text-rose-300"
+                                                                >
+                                                                    Refuse
+                                                                </button>
+                                                            </div>
+                                                        )}
+                                                    </div>
+                                                );
+                                            },
+                                        )
                                     )}
                                 </div>
                             </>
