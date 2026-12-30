@@ -156,6 +156,11 @@ export default function StudentConcept({
             return;
         }
 
+        if (exercise.status === 'approved' || exercise.completed) {
+            toast.info('This exercise has already been approved.');
+            return;
+        }
+
         if (exercise.status === 'rejected' || exercise.status === 'refused') {
             toast.error('This submission was refused by your coach.');
             return;
@@ -1036,6 +1041,9 @@ export default function StudentConcept({
                                                                     type="text"
                                                                     disabled={
                                                                         exercise.status ===
+                                                                            'approved' ||
+                                                                        exercise.completed ||
+                                                                        exercise.status ===
                                                                             'rejected' ||
                                                                         exercise.status ===
                                                                             'refused'
@@ -1072,6 +1080,9 @@ export default function StudentConcept({
                                                                     disabled={
                                                                         completingExerciseId ===
                                                                             exercise.id ||
+                                                                        exercise.status ===
+                                                                            'approved' ||
+                                                                        exercise.completed ||
                                                                         exercise.status ===
                                                                             'rejected' ||
                                                                         exercise.status ===

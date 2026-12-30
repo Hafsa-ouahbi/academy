@@ -85,9 +85,13 @@ class CourseConceptRoadmapController extends Controller
             'topics.resources',
             'topics.quizzes' => fn ($query) => $query
                 ->when($onlyApprovedQuizzes, fn ($quizQuery) => $quizQuery->where('status', 'approved'))
-                ->withCount('questions')
+                ->withCount([
+                    'questions' => fn ($questionQuery) => $questionQuery
+                        ->when($onlyApprovedQuizzes, fn ($q) => $q->where('status', '!=', 'rejected')),
+                ])
                 ->with([
                     'questions' => fn ($questionQuery) => $questionQuery
+                        ->when($onlyApprovedQuizzes, fn ($q) => $q->where('status', '!=', 'rejected'))
                         ->orderBy('order_index')
                         ->with(['options' => fn ($optionQuery) => $optionQuery->orderBy('order_index')]),
                 ])
@@ -95,9 +99,13 @@ class CourseConceptRoadmapController extends Controller
             'topics.exercises' => fn ($query) => $query->orderBy('order_index'),
             'quizzes' => fn ($query) => $query
                 ->when($onlyApprovedQuizzes, fn ($quizQuery) => $quizQuery->where('status', 'approved'))
-                ->withCount('questions')
+                ->withCount([
+                    'questions' => fn ($questionQuery) => $questionQuery
+                        ->when($onlyApprovedQuizzes, fn ($q) => $q->where('status', '!=', 'rejected')),
+                ])
                 ->with([
                     'questions' => fn ($questionQuery) => $questionQuery
+                        ->when($onlyApprovedQuizzes, fn ($q) => $q->where('status', '!=', 'rejected'))
                         ->orderBy('order_index')
                         ->with(['options' => fn ($optionQuery) => $optionQuery->orderBy('order_index')]),
                 ])
@@ -382,6 +390,7 @@ class CourseConceptRoadmapController extends Controller
 
                     if ($isLocked) {
                         $concept->setAttribute('title', null);
+                        $concept->setAttribute('description', null);
                     }
 
                     if ($previousWasLocked) {
@@ -949,6 +958,12 @@ class CourseConceptRoadmapController extends Controller
             ->latest('id')
             ->first();
 
+        if ($existingSubmission && $existingSubmission->status === 'approved') {
+            throw ValidationException::withMessages([
+                'code_text' => 'This exercise has already been approved and cannot be resubmitted.',
+            ]);
+        }
+
         if ($existingSubmission && in_array($existingSubmission->status, ['rejected', 'refused'], true)) {
             throw ValidationException::withMessages([
                 'code_text' => 'This exercise submission was refused by your coach and cannot be auto-approved.',
@@ -990,7 +1005,15 @@ class CourseConceptRoadmapController extends Controller
         Quiz $quiz,
     ): RedirectResponse {
         abort_unless((int) $concept->course_id === (int) $course->id, 404);
-        $quiz->loadMissing(['topic', 'questions.options']);
+
+        $canManage = $this->canManageCourses($request);
+        $quiz->loadMissing([
+            'topic',
+            'questions' => fn ($questionQuery) => $questionQuery
+                ->when(! $canManage, fn ($q) => $q->where('status', '!=', 'rejected'))
+                ->orderBy('order_index')
+                ->with('options'),
+        ]);
 
         $belongsToConcept = (int) $quiz->concept_id === (int) $concept->id
             || (int) $quiz->topic?->concept_id === (int) $concept->id;
@@ -999,7 +1022,6 @@ class CourseConceptRoadmapController extends Controller
         $user = $request->user();
         abort_unless($user instanceof User, 403);
 
-        $canManage = $this->canManageCourses($request);
         $this->progression->authorizeConceptAccess($course, $concept, $user, $canManage);
 
         if (! $canManage && $quiz->status !== 'approved') {
