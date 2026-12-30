@@ -4,10 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Concept;
 use App\Models\Course;
-use App\Models\Role;
-use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\Hash;
 use Tests\TestCase;
 
 class CourseConceptRoadmapTest extends TestCase
@@ -16,14 +13,11 @@ class CourseConceptRoadmapTest extends TestCase
 
     public function test_can_create_concept_with_svg_icon_string(): void
     {
-        $user = User::create([
+        $user = centralUser([
             'name' => 'Coach Admin',
             'email' => 'coach@example.test',
-            'password' => Hash::make('password'),
+            'role' => ['admin'],
         ]);
-
-        $role = Role::forceCreate(['role' => 'admin']);
-        $user->roles()->attach($role->id);
 
         $course = Course::create([
             'title' => 'Test Course',

@@ -21,6 +21,7 @@ const mobileUtilityPanels = [
 ];
 
 export default function ClassroomTabBar({
+    panels = ['chat', 'resources', 'participants'],
     activePanel,
     onTogglePanel,
     variant,
@@ -31,13 +32,13 @@ export default function ClassroomTabBar({
         <div
             className={
                 isFixed
-                    ? 'fixed inset-x-0 bottom-0 z-40 grid grid-cols-3 gap-2 border-t bg-background/95 p-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] shadow-2xl backdrop-blur'
-                    : 'grid flex-none grid-cols-3 gap-2'
+                    ? 'fixed inset-x-0 bottom-0 z-40 grid auto-cols-fr grid-flow-col gap-2 border-t bg-background/95 p-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] shadow-2xl backdrop-blur'
+                    : 'grid flex-none auto-cols-fr grid-flow-col gap-2'
             }
             role="group"
             aria-label="Classroom utility panels"
         >
-            {mobileUtilityPanels.map(({ id, label, icon: Icon }) => {
+            {mobileUtilityPanels.filter(({ id }) => panels.includes(id)).map(({ id, label, icon: Icon }) => {
                 const isActive = activePanel === id;
 
                 return (

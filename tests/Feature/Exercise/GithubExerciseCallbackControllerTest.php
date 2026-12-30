@@ -5,7 +5,6 @@ use App\Models\Course;
 use App\Models\Exercise;
 use App\Models\ExerciseAttempt;
 use App\Models\Topic;
-use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
 
@@ -21,11 +20,12 @@ beforeEach(function () {
 function createGithubCallbackAttempt(
     array $attemptOverrides = [],
 ): ExerciseAttempt {
-    $owner = User::query()->create([
+    $owner = centralUser([
         'name' => 'GitHub Callback Coach',
         'email' => 'github-callback-coach-'
             . Str::lower(Str::random(12))
             . '@example.test',
+        'role' => 'coach',
     ]);
 
     $course = Course::query()->create([
@@ -68,11 +68,12 @@ function createGithubCallbackAttempt(
         'published_at' => now(),
     ]);
 
-    $student = User::query()->create([
+    $student = centralUser([
         'name' => 'GitHub Callback Student',
         'email' => 'github-callback-student-'
             . Str::lower(Str::random(12))
             . '@example.test',
+        'role' => 'student',
     ]);
 
     return ExerciseAttempt::query()->create(array_merge([

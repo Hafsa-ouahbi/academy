@@ -3,39 +3,15 @@
 namespace App\Services\Exercises;
 
 use App\Models\Exercise;
-use App\Models\Role;
 use App\Models\User;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 
 class StudentExerciseVisibilityService
 {
     public function visibleExercisesFor(User $student): Collection
     {
-        $studentRoleId = Role::query()
-            ->where('role', 'student')
-            ->value('id');
-
-        if (! $studentRoleId) {
-            return collect();
-        }
-
-        $studentClassIds = $student
-            ->classes()
-            ->wherePivot('role_id', $studentRoleId)
-            ->pluck('classes.id');
-
-        if ($studentClassIds->isEmpty()) {
-            return collect();
-        }
-
-        return Exercise::query()
-            ->where('status', 'published')
-            ->whereHas('classes', function ($query) use ($studentClassIds) {
-                $query->whereIn('classes.id', $studentClassIds);
-            })
-            ->with([
-                'topic.concept.course',
-            ])
+        return $this->visibleTo($student)
             ->orderBy('topic_id')
             ->orderBy('order_index')
             ->get();
@@ -45,32 +21,19 @@ class StudentExerciseVisibilityService
         User $student,
         Exercise $exercise,
     ): ?Exercise {
-        $studentRoleId = Role::query()
-            ->where('role', 'student')
-            ->value('id');
+        return $this->visibleTo($student)
+            ->whereKey($exercise->id)
+            ->first();
+    }
 
-        if (! $studentRoleId) {
-            return null;
-        }
-
-        $studentClassIds = $student
-            ->classes()
-            ->wherePivot('role_id', $studentRoleId)
-            ->pluck('classes.id');
-
-        if ($studentClassIds->isEmpty()) {
-            return null;
-        }
+    private function visibleTo(User $student): Builder
+    {
+        // Class ids start at 1, so 0 matches nothing.
+        $classId = $student->hasRole('student') ? (int) $student->formation_id : 0;
 
         return Exercise::query()
-            ->whereKey($exercise->id)
             ->where('status', 'published')
-            ->whereHas('classes', function ($query) use ($studentClassIds) {
-                $query->whereIn('classes.id', $studentClassIds);
-            })
-            ->with([
-                'topic.concept.course',
-            ])
-            ->first();
+            ->whereHas('classTargets', fn (Builder $query) => $query->where('classes_id', $classId))
+            ->with(['topic.concept.course']);
     }
 }

@@ -5,7 +5,6 @@ use App\Models\Course;
 use App\Models\Exercise;
 use App\Models\Promotion;
 use App\Models\Topic;
-use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
 
@@ -13,9 +12,10 @@ uses(RefreshDatabase::class);
 
 function createCorrectionFoundationExercise(array $attributes = []): Exercise
 {
-    $coach = User::query()->create([
+    $coach = centralUser([
         'name' => 'Exercise Foundation Coach',
         'email' => 'exercise-coach-' . Str::lower(Str::random(12)) . '@example.test',
+        'role' => 'coach',
     ]);
 
     $course = Course::query()->create([

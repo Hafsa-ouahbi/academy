@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Central\Formation;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -34,7 +35,7 @@ class ClassroomRecording extends Model
 
     public function academyClass(): BelongsTo
     {
-        return $this->belongsTo(Classes::class, 'class_id');
+        return $this->belongsTo(Formation::class, 'class_id');
     }
 
     public function session(): BelongsTo

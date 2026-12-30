@@ -9,7 +9,6 @@ use App\Models\Quiz;
 use App\Models\QuizAttempt;
 use App\Models\QuizOption;
 use App\Models\QuizQuestion;
-use App\Models\Role;
 use App\Models\Topic;
 use App\Models\User;
 use App\Services\ConceptProgressionService;
@@ -22,14 +21,10 @@ uses(RefreshDatabase::class);
 
 function makeIntegrationUser(string $roleName): User
 {
-    $user = User::factory()->create([
+    return centralUser([
+        'role' => [$roleName],
         'email_verified_at' => now(),
     ]);
-    $role = Role::query()->where('role', $roleName)->first()
-        ?? Role::forceCreate(['role' => $roleName]);
-    $user->Roles()->attach($role->id);
-
-    return $user;
 }
 
 function makeIntegrationRoadmapFixture(

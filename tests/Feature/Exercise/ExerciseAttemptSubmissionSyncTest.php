@@ -6,7 +6,6 @@ use App\Models\Exercise;
 use App\Models\ExerciseAttempt;
 use App\Models\ExerciseSubmission;
 use App\Models\Topic;
-use App\Models\User;
 use App\Services\Exercises\BrowserExerciseCorrectionService;
 use App\Services\Exercises\ExerciseAttemptSubmissionSyncService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -16,14 +15,16 @@ uses(RefreshDatabase::class);
 
 function makeSyncFixture(string $engine = 'browser', int $xpReward = 75): array
 {
-    $coach = User::query()->create([
+    $coach = centralUser([
         'name' => 'Sync Coach',
         'email' => 'sync-coach-' . Str::lower(Str::random(10)) . '@example.test',
+        'role' => ['coach'],
     ]);
 
-    $student = User::query()->create([
+    $student = centralUser([
         'name' => 'Sync Student',
         'email' => 'sync-student-' . Str::lower(Str::random(10)) . '@example.test',
+        'role' => ['student'],
     ]);
 
     $course = Course::query()->create([

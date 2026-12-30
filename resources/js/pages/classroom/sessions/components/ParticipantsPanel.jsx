@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import {ChevronDown,Crown,Mic,MicOff,MonitorUp,Search,UserRound,UserX,
+import {ChevronDown,Crown,Mic,MicOff,MonitorUp,Search,
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -150,17 +150,19 @@ export default function ParticipantsPanel({
                             </Badge>
                     )}
 
-                    {participant.is_muted ? (
-                        <MicOff
-                            className="size-4 text-muted-foreground"
-                            aria-label="Muted"
-                        />
-                    ) : (
-                        <Mic
-                            className="size-4 text-emerald-500"
-                            aria-label="Unmuted"
-                        />
-                    )}
+                    {/* Only your own microphone state is known here. */}
+                    {isCurrentUser &&
+                        (participant.is_muted ? (
+                            <MicOff
+                                className="size-4 text-muted-foreground"
+                                aria-label="Muted"
+                            />
+                        ) : (
+                            <Mic
+                                className="size-4 text-emerald-500"
+                                aria-label="Unmuted"
+                            />
+                        ))}
 
                     <span
                         className={cn(
@@ -174,25 +176,6 @@ export default function ParticipantsPanel({
 
                     {canModerateParticipant && (
                         <div className="ml-1 flex items-center gap-1">
-                            {!participant.is_muted && (
-                                <Button
-                                    type="button"
-                                    variant="ghost"
-                                    size="icon"
-                                    disabled={isModerating}
-                                    title="Mute participant"
-                                    aria-label="Mute participant"
-                                    onClick={() =>
-                                        onModerateParticipant?.(
-                                            participant,
-                                            'mute',
-                                        )
-                                    }
-                                >
-                                    <MicOff className="size-4" />
-                                </Button>
-                            )}
-
                             <Button
                                 type="button"
                                 variant="ghost"
@@ -222,23 +205,6 @@ export default function ParticipantsPanel({
                                             'text-amber-600',
                                     )}
                                 />
-                            </Button>
-
-                            <Button
-                                type="button"
-                                variant="ghost"
-                                size="icon"
-                                disabled={isModerating}
-                                title="Remove participant"
-                                aria-label="Remove participant"
-                                onClick={() =>
-                                    onModerateParticipant?.(
-                                        participant,
-                                        'remove',
-                                    )
-                                }
-                            >
-                                <UserX className="size-4 text-destructive" />
                             </Button>
                         </div>
                     )}

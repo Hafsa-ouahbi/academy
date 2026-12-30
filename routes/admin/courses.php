@@ -21,7 +21,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::post('courses/{course}/concepts/{concept}/quizzes/{quiz}/complete', [CourseConceptRoadmapController::class, 'completeQuiz'])->name('courses.concepts.quizzes.complete');
 });
 
-Route::middleware(['auth', 'verified', 'role:admin,coach'])->group(function () {
+Route::middleware(['auth', 'verified', 'role:admin,super_admin,coach'])->group(function () {
     Route::post('courses', [CourseController::class, 'store'])->name('courses.store');
     Route::post('courses/{course}/update', [CourseController::class, 'update'])->name('courses.update.upload');
     Route::put('courses/{course}', [CourseController::class, 'update'])->name('courses.update');
@@ -52,14 +52,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get(
         'student/exercises',
         function (Request $request) {
-            abort_unless(
-                $request->user()
-                    && $request->user()
-                        ->Roles()
-                        ->where('role', 'student')
-                        ->exists(),
-                403,
-            );
+            abort_unless($request->user()?->hasRole('student'), 403);
 
             if ($request->expectsJson()) {
                 return app(StudentExerciseController::class)->index(
@@ -73,14 +66,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     )->name('student.exercises.index');
 
     Route::get('student/exercise-lab', function (Request $request) {
-        abort_unless(
-            $request->user()
-                && $request->user()
-                    ->Roles()
-                    ->where('role', 'student')
-                    ->exists(),
-            403,
-        );
+        abort_unless($request->user()?->hasRole('student'), 403);
 
         return Inertia::render('student/exercise-lab/index', [
             'csrfToken' => csrf_token(),
@@ -91,14 +77,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get(
         'student/exercises/{exercise}',
         function (Request $request, Exercise $exercise) {
-            abort_unless(
-                $request->user()
-                    && $request->user()
-                        ->Roles()
-                        ->where('role', 'student')
-                        ->exists(),
-                403,
-            );
+            abort_unless($request->user()?->hasRole('student'), 403);
 
             if ($request->expectsJson()) {
                 return app(StudentExerciseController::class)->show(

@@ -6,7 +6,6 @@ use App\Models\Course;
 use App\Models\Exercise;
 use App\Models\ExerciseAttempt;
 use App\Models\Topic;
-use App\Models\User;
 use App\Services\Exercises\GithubWorkflowDispatcher;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
@@ -16,11 +15,12 @@ uses(RefreshDatabase::class);
 function createGithubDispatchExercise(
     array $overrides = [],
 ): Exercise {
-    $owner = User::query()->create([
+    $owner = centralUser([
         'name' => 'GitHub Dispatch Coach',
         'email' => 'github-dispatch-coach-'
             . Str::lower(Str::random(12))
             . '@example.test',
+        'role' => 'coach',
     ]);
 
     $course = Course::query()->create([
@@ -67,11 +67,12 @@ function createGithubDispatchAttempt(
     Exercise $exercise,
     array $overrides = [],
 ): ExerciseAttempt {
-    $student = User::query()->create([
+    $student = centralUser([
         'name' => 'GitHub Dispatch Student',
         'email' => 'github-dispatch-student-'
             . Str::lower(Str::random(12))
             . '@example.test',
+        'role' => 'student',
     ]);
 
     return ExerciseAttempt::query()->create(array_merge([

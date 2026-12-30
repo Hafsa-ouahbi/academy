@@ -1,10 +1,9 @@
 <?php
 
-use App\Models\Classes;
+use App\Models\Central\Formation;
 use App\Models\Concept;
 use App\Models\Course;
 use App\Models\Exercise;
-use App\Models\Role;
 use App\Models\Topic;
 use App\Models\User;
 use App\Services\Exercises\StudentExerciseVisibilityService;
@@ -13,26 +12,16 @@ use Illuminate\Support\Str;
 
 uses(RefreshDatabase::class);
 
-function studentVisibilityRole(string $role): Role
-{
-    return Role::query()
-        ->where('role', $role)
-        ->first()
-        ?? Role::forceCreate([
-            'role' => $role,
-        ]);
-}
-
 function createStudentVisibilityUser(): User
 {
-    $student = User::query()->create([
+    $student = centralUser([
         'name' => 'Exercise Visibility Student',
         'email' => 'exercise-visibility-student-'
             . Str::lower(Str::random(12))
             . '@example.test',
+        'role' => 'student',
     ]);
 
-    $student->Roles()->attach(studentVisibilityRole('student')->id);
 
     return $student;
 }
@@ -40,13 +29,11 @@ function createStudentVisibilityUser(): User
 function createStudentVisibilityClass(
     string $name,
     int $classNumber,
-): Classes {
-    return Classes::query()->create([
-        'central_id' => random_int(100000, 999999),
+): Formation {
+    return centralFormation([
         'name' => $name,
         'promo' => 6,
-        'type' => 'coding',
-        'class' => $classNumber,
+        'category' => 'coding',
         'start_time' => today()->subMonth()->toDateString(),
         'end_time' => today()->addMonth()->toDateString(),
     ]);
@@ -54,22 +41,19 @@ function createStudentVisibilityClass(
 
 function assignStudentVisibilityStudentToClass(
     User $student,
-    Classes $class,
+    Formation $class,
 ): void {
-    $student->classes()->syncWithoutDetaching([
-        $class->id => [
-            'role_id' => studentVisibilityRole('student')->id,
-        ],
-    ]);
+    assignCentralStudent($student, $class);
 }
 
 function createStudentVisibilityTopic(): Topic
 {
-    $coach = User::query()->create([
+    $coach = centralUser([
         'name' => 'Exercise Visibility Coach',
         'email' => 'exercise-visibility-coach-'
             . Str::lower(Str::random(12))
             . '@example.test',
+        'role' => 'coach',
     ]);
 
     $course = Course::query()->create([
@@ -140,9 +124,9 @@ it('returns only published exercises targeted to the student class', function ()
     $draftExercise = createStudentVisibilityExercise($topic, 3, 'draft');
     $untargetedExercise = createStudentVisibilityExercise($topic, 4);
 
-    $visibleExercise->classes()->attach($studentClass->id);
-    $otherClassExercise->classes()->attach($otherClass->id);
-    $draftExercise->classes()->attach($studentClass->id);
+    $visibleExercise->syncClasses([$studentClass->id]);
+    $otherClassExercise->syncClasses([$otherClass->id]);
+    $draftExercise->syncClasses([$studentClass->id]);
 
     $exercises = app(StudentExerciseVisibilityService::class)
         ->visibleExercisesFor($student);
@@ -159,7 +143,7 @@ it('returns only published exercises targeted to the student class', function ()
         ->not->toContain($untargetedExercise->id);
 });
 
-it('returns an exercise only once when a student belongs to two targeted classes', function () {
+it('returns an exercise only once when it targets several classes', function () {
     $student = createStudentVisibilityUser();
 
     $firstClass = createStudentVisibilityClass(
@@ -173,13 +157,12 @@ it('returns an exercise only once when a student belongs to two targeted classes
     );
 
     assignStudentVisibilityStudentToClass($student, $firstClass);
-    assignStudentVisibilityStudentToClass($student, $secondClass);
 
     $topic = createStudentVisibilityTopic();
 
     $exercise = createStudentVisibilityExercise($topic, 1);
 
-    $exercise->classes()->attach([
+    $exercise->syncClasses([
         $firstClass->id,
         $secondClass->id,
     ]);
@@ -193,28 +176,22 @@ it('returns an exercise only once when a student belongs to two targeted classes
     expect($exercises)->toHaveCount(1);
 });
 
-it('ignores class memberships that are not student memberships', function () {
-    $student = createStudentVisibilityUser();
+it('shows nothing to a class member who is not a student', function () {
+    $coach = centralUser(['role' => 'coach']);
+    $class = createStudentVisibilityClass('Promo 6 - Coding 1', 1);
+    assignStudentVisibilityStudentToClass($coach, $class);
 
-    $class = createStudentVisibilityClass(
-        'Promo 6 - Coding 1',
-        1,
-    );
+    $exercise = createStudentVisibilityExercise(createStudentVisibilityTopic(), 1);
+    $exercise->syncClasses([$class->id]);
 
-    $student->classes()->syncWithoutDetaching([
-        $class->id => [
-            'role_id' => studentVisibilityRole('coach')->id,
-        ],
-    ]);
+    expect(app(StudentExerciseVisibilityService::class)->visibleExercisesFor($coach))
+        ->toBeEmpty();
+});
 
-    $topic = createStudentVisibilityTopic();
+it('shows nothing to a student without a class', function () {
+    $exercise = createStudentVisibilityExercise(createStudentVisibilityTopic(), 1);
+    $exercise->syncClasses([createStudentVisibilityClass('Promo 6 - Coding 1', 1)->id]);
 
-    $exercise = createStudentVisibilityExercise($topic, 1);
-
-    $exercise->classes()->attach($class->id);
-
-    $exercises = app(StudentExerciseVisibilityService::class)
-        ->visibleExercisesFor($student);
-
-    expect($exercises)->toBeEmpty();
+    expect(app(StudentExerciseVisibilityService::class)->visibleExercisesFor(createStudentVisibilityUser()))
+        ->toBeEmpty();
 });

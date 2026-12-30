@@ -6,15 +6,17 @@ This document describes how the `academy_geek` app connects to a central host sy
 
 The project integrates with a central host for:
 - authentication and login flow
-- syncing classes, coaches, students, and assignments
-- fetching avatars, socials, and WakaTime keys
+- reading users, roles, classes, coaches and students
+- fetching avatars
 
 Key implementation points:
-- `AuthController` redirects users to the central host login URL
+- `AuthController::login()` redirects users to the central host login URL
 - `AuthController::loginCallback()` kiyakhod wahed l callback code and exchanges it for a token
-- `GetClassesDataController::getClasses()` fetches central class data and syncs local records
-- `GetAvatarsService`, `GetSocialsService`, and `GetWakaTimeKeys` call central host APIs with an API key
-- `CLIENT_SECRET` is used as the `x-api-key` header for all central host requests
+- `App\Models\User` and `App\Models\Central\*` read the central database directly through the `central` connection (`CENTRAL_DB`). This connection is read-only, and academy keeps no copy of users or classes
+- Every user or class id stored in academy (`created_by`, `student_id`, `class_id`...) is a central id
+- `GetAvatarsService` calls the central host API with `CLIENT_SECRET` in the `x-api-key` header
+- Academy has no password login. The Fortify routes are disabled in `AppServiceProvider`
+- Accounts suspended in mylionsgeek (`account_state` other than 0) cannot log in, and `EnsureAccountIsActive` ends the sessions they already have
 
 ## Required `.env` variables
 
@@ -26,12 +28,14 @@ APP_URL=http://127.0.0.1:8001
 CENTRAL_HOST_URL=http://127.0.0.1:8000/
 CENTRAL_HOST_AUTH=/auth/academy
 CENTRAL_HOST_TOKEN=/api/academy/token
-CENTRAL_HOST_CLASSES_URL=/api/academy/classes
 CLIENT_SECRET=YOUR_SECRET_KEY
+
+# Absolute path of the mylionsgeek SQLite file
+CENTRAL_DB=/path/to/mylionsgeek/database/database.sqlite
 ```
 
 > Important:
-> - `CENTRAL_HOST_AUTH`, `CENTRAL_HOST_TOKEN`, and `CENTRAL_HOST_CLASSES_URL` khass darori ybdaw b `/` (la route khassha tbdaw b slash).
+> - `CENTRAL_HOST_AUTH` and `CENTRAL_HOST_TOKEN` khass darori ybdaw b `/` (la route khassha tbdaw b slash).
 > - `CLIENT_SECRET` khass ykoun nafs value li f `.env` dyal `mylionsgeek`.
 > - `APP_URL` khass ykoun `http://127.0.0.1:8001` li huwa `academy`, u `CENTRAL_HOST_URL` khass ykoun `http://127.0.0.1:8000/` li huwa `mylionsgeek`.
 
@@ -76,11 +80,9 @@ php artisan serve --host=127.0.0.1 --port=8000
   - Example: `/api/academy/token`
   - Used by `AuthController::loginCallback()` to exchange the callback code.
 
-- `CENTRAL_HOST_CLASSES_URL`
-  - The classes sync endpoint path.
-  - Khass tbdaw b `/`.
-  - Example: `/api/academy/classes`
-  - Used by `GetClassesDataController::getClasses()` to sync class data.
+- `CENTRAL_DB`
+  - Absolute path of the mylionsgeek SQLite database.
+  - Academy only reads it, so both apps must run on the same server.
 
 - `CLIENT_SECRET`
   - Shared secret used for central host requests.
@@ -102,7 +104,8 @@ php artisan serve --host=127.0.0.1 --port=8000
    - `x-api-key: CLIENT_SECRET`
    - `code: {code}`
 6. central host kay3tik token m3a user details.
-7. l app katsajjl aw kat update l local `users` record b `central_id` w katloginih.
+7. l app kat9elleb 3la l user f central database b `central_id` w katloginih. Academy ma katcreer w ma katupdate walo f `users`.
+8. Ila kan l compte suspended (`account_state` machi 0), kayrj3 403 w ma kaydkholch.
 
 
 ## Local setup example
@@ -117,8 +120,8 @@ php artisan serve --host=127.0.0.1 --port=8000
    - `CENTRAL_HOST_URL`
    - `CENTRAL_HOST_AUTH`
    - `CENTRAL_HOST_TOKEN`
-   - `CENTRAL_HOST_CLASSES_URL`
    - `CLIENT_SECRET`
+   - `CENTRAL_DB`
 
 3. Generate the application key:
    ```bash
@@ -134,3 +137,13 @@ php artisan serve --host=127.0.0.1 --port=8000
 
 6. Start the app and central host services.
 
+## Upgrading a database that still has local ids
+
+Older versions stored local user and class ids. `2026_12_07_110000_remap_local_ids_to_central_ids` converts them to central ids before the later migrations drop the local mapping.
+
+1. Back up the academy database.
+2. Run `php artisan down` **before** deploying the new code. Old sessions hold local ids, and the new code would read them as central ids.
+3. Deploy the code, then run `php artisan migrate --force`. This also clears the database sessions, so everybody logs in again. If `SESSION_DRIVER` is not `database`, clear that session store yourself before step 4.
+4. Run `php artisan up`.
+
+If some rows have no central id, the migration stops and lists them without changing any id. Stay in maintenance mode, fix or remove those rows, then run it again.

@@ -41,16 +41,13 @@ class HandleInertiaRequests extends Middleware
     public function share(Request $request): array
     {
         $user = $request->user();
-        $user?->load('Roles:id,role');
-        $roles = $user
-            ? $user->Roles
-                ->pluck('role')
-                ->map(fn ($role) => strtolower((string) $role))
-                ->values()
-                ->all()
+        $roles = $user && method_exists($user, 'roleNames')
+            ? $user->roleNames()
             : [];
 
-        $isStaff = in_array('admin', $roles, true) || in_array('coach', $roles, true);
+        $isStaff = $user !== null
+            && method_exists($user, 'hasAnyRole')
+            && $user->hasAnyRole(['admin', 'super_admin', 'coach']);
         $isStudentView = $user !== null && in_array('student', $roles, true) && ! $isStaff;
         $shouldComputeStudentMomentum = $isStudentView;
 

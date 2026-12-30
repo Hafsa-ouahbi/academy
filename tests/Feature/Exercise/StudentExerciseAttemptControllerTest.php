@@ -1,11 +1,10 @@
 <?php
 
-use App\Models\Classes;
+use App\Models\Central\Formation;
 use App\Models\Concept;
 use App\Models\Course;
 use App\Models\Exercise;
 use App\Models\ExerciseAttempt;
-use App\Models\Role;
 use App\Models\Topic;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -15,40 +14,28 @@ use Illuminate\Support\Facades\Queue;
 
 uses(RefreshDatabase::class);
 
-function studentAttemptRole(string $role): Role
-{
-    return Role::query()
-        ->where('role', $role)
-        ->first()
-        ?? Role::forceCreate([
-            'role' => $role,
-        ]);
-}
-
 function createStudentAttemptUser(string $role = 'student'): User
 {
-    $user = User::query()->create([
+    $user = centralUser([
         'name' => "Student Attempt {$role}",
         'email' => 'student-attempt-'
             . $role
             . '-'
             . Str::lower(Str::random(12))
             . '@example.test',
+        'role' => $role,
     ]);
 
-    $user->Roles()->attach(studentAttemptRole($role)->id);
 
     return $user;
 }
 
-function createStudentAttemptClass(int $classNumber): Classes
+function createStudentAttemptClass(int $classNumber): Formation
 {
-    return Classes::query()->create([
-        'central_id' => random_int(100000, 999999),
+    return centralFormation([
         'name' => "Promo 6 - Coding {$classNumber}",
         'promo' => 6,
-        'type' => 'coding',
-        'class' => $classNumber,
+        'category' => 'coding',
         'start_time' => today()->subMonth()->toDateString(),
         'end_time' => today()->addMonth()->toDateString(),
     ]);
@@ -56,22 +43,19 @@ function createStudentAttemptClass(int $classNumber): Classes
 
 function assignStudentAttemptUserToClass(
     User $student,
-    Classes $class,
+    Formation $class,
 ): void {
-    $student->classes()->syncWithoutDetaching([
-        $class->id => [
-            'role_id' => studentAttemptRole('student')->id,
-        ],
-    ]);
+    assignCentralStudent($student, $class);
 }
 
 function createStudentAttemptTopic(): Topic
 {
-    $coach = User::query()->create([
+    $coach = centralUser([
         'name' => 'Student Attempt Coach',
         'email' => 'student-attempt-coach-'
             . Str::lower(Str::random(12))
             . '@example.test',
+        'role' => 'coach',
     ]);
 
     $course = Course::query()->create([
@@ -145,7 +129,7 @@ function makeStudentAttemptExerciseVisibleTo(
 
     assignStudentAttemptUserToClass($student, $class);
 
-    $exercise->classes()->attach($class->id);
+    $exercise->syncClasses([$class->id]);
 }
 
 function createStudentAttemptHistoryRecord(

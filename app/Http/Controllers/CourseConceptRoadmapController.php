@@ -1137,7 +1137,7 @@ class CourseConceptRoadmapController extends Controller
     {
         $manager = $this->courseManager($request);
 
-        return $this->userHasAnyRole($manager, ['admin', 'coach']);
+        return $this->userHasAnyRole($manager, ['admin', 'super_admin', 'coach']);
     }
 
     private function ensureCanManageCourses(Request $request): void
@@ -1152,61 +1152,17 @@ class CourseConceptRoadmapController extends Controller
 
     private function courseManager(Request $request): ?User
     {
-        if ($request->user()) {
-            return $request->user();
-        }
+        $user = $request->user();
 
-        if (! app()->environment('local')) {
-            return null;
-        }
-
-        $user = User::where('email', 'local-coach@example.test')->first();
-
-        if ($user) {
-            return $user;
-        }
-
-        return User::unguarded(fn () => User::create($this->localCoachAttributes()));
+        return $user instanceof User ? $user : null;
     }
 
     private function userHasAnyRole(?User $user, array $allowedRoles): bool
     {
-        if (app()->environment('local') && ! Auth::check()) {
-            return true;
-        }
-
         if (! $user) {
             return false;
         }
 
-        return $user->Roles()->whereIn('role', $allowedRoles)->exists();
-    }
-
-    private function localCoachAttributes(): array
-    {
-        $attributes = [
-            'name' => 'Local Coach',
-            'email' => 'local-coach@example.test',
-        ];
-
-        $optionalAttributes = [
-            'central_id' => null,
-            'avatar' => '',
-            'promo' => 0,
-            'field' => 'development',
-            'roles' => json_encode(['coach']),
-            'status' => 'active',
-            'formation_id' => null,
-            'email_verified_at' => now(),
-            'password' => Hash::make(Str::random(32)),
-        ];
-
-        foreach ($optionalAttributes as $column => $value) {
-            if (Schema::hasColumn('users', $column)) {
-                $attributes[$column] = $value;
-            }
-        }
-
-        return $attributes;
+        return $user->hasAnyRole($allowedRoles);
     }
 }

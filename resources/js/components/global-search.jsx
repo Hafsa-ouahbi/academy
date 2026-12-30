@@ -2,10 +2,7 @@ import { router } from '@inertiajs/react';
 import {
     BookOpen,
     LayoutDashboard,
-    Palette,
     Search,
-    Settings,
-    ShieldCheck,
     UsersRound,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -19,10 +16,7 @@ import { Input } from '@/components/ui/input';
 import { TransText, useTranslatedText } from '@/components/TransText';
 import { index as classesIndex } from '@/actions/App/Http/Controllers/ClassController';
 import { dashboard as dashboardIndex } from '@/routes';
-import { edit as appearanceEdit } from '@/routes/appearance';
 import { index as coursesIndex } from '@/routes/courses';
-import { edit as profileEdit } from '@/routes/profile';
-import { edit as securityEdit } from '@/routes/security';
 import { toUrl } from '@/lib/utils';
 
 export function GlobalSearch() {
@@ -30,14 +24,14 @@ export function GlobalSearch() {
     const [query, setQuery] = useState('');
     const inputRef = useRef(null);
     const searchTriggerLabel = useTranslatedText({
-        en: 'Search courses, classes, and settings...',
-        fr: 'Rechercher cours, classes et paramètres...',
-        ar: 'Search courses, classes, and settings...',
+        en: 'Search courses and classes...',
+        fr: 'Rechercher cours et classes...',
+        ar: 'Search courses and classes...',
     });
     const searchInputPlaceholder = useTranslatedText({
-        en: 'Search courses, classes, settings, security...',
-        fr: 'Rechercher cours, classes, paramètres, sécurité...',
-        ar: 'Search courses, classes, settings, security...',
+        en: 'Search courses and classes...',
+        fr: 'Rechercher cours et classes...',
+        ar: 'Search courses and classes...',
     });
     const dashboardTitle = useTranslatedText({
         en: 'Dashboard',
@@ -69,36 +63,6 @@ export function GlobalSearch() {
         fr: 'Browse promotions, specialties, coaches, and students',
         ar: 'Browse promotions, specialties, coaches, and students',
     });
-    const profileTitle = useTranslatedText({
-        en: 'Profile settings',
-        fr: 'Profile settings',
-        ar: 'Profile settings',
-    });
-    const profileDescription = useTranslatedText({
-        en: 'Manage your profile information',
-        fr: 'Manage your profile information',
-        ar: 'Manage your profile information',
-    });
-    const securityTitle = useTranslatedText({
-        en: 'Security',
-        fr: 'Security',
-        ar: 'Security',
-    });
-    const securityDescription = useTranslatedText({
-        en: 'Password, passkeys, and two-factor settings',
-        fr: 'Password, passkeys, and two-factor settings',
-        ar: 'Password, passkeys, and two-factor settings',
-    });
-    const appearanceTitle = useTranslatedText({
-        en: 'Appearance',
-        fr: 'Appearance',
-        ar: 'Appearance',
-    });
-    const appearanceDescription = useTranslatedText({
-        en: 'Switch between light and dark mode',
-        fr: 'Switch between light and dark mode',
-        ar: 'Switch between light and dark mode',
-    });
 
     const searchItems = useMemo(
         () => [
@@ -123,41 +87,14 @@ export function GlobalSearch() {
                 icon: UsersRound,
                 keywords: ['class', 'promo', 'media', 'coding', 'students', 'coaches'],
             },
-            {
-                title: profileTitle,
-                description: profileDescription,
-                href: profileEdit(),
-                icon: Settings,
-                keywords: ['profile', 'account', 'settings'],
-            },
-            {
-                title: securityTitle,
-                description: securityDescription,
-                href: securityEdit(),
-                icon: ShieldCheck,
-                keywords: ['password', '2fa', 'security'],
-            },
-            {
-                title: appearanceTitle,
-                description: appearanceDescription,
-                href: appearanceEdit(),
-                icon: Palette,
-                keywords: ['theme', 'dark', 'light'],
-            },
         ],
         [
-            appearanceDescription,
-            appearanceTitle,
             classesDescription,
             classesTitle,
             coursesDescription,
             coursesTitle,
             dashboardDescription,
             dashboardTitle,
-            profileDescription,
-            profileTitle,
-            securityDescription,
-            securityTitle,
         ],
     );
 
@@ -266,9 +203,9 @@ export function GlobalSearch() {
                                 </p>
                                 <p className="mt-2 max-w-md text-xs text-muted-foreground">
                                     <TransText
-                                        en="Search across courses, classes, settings, security, and workspace pages."
-                                        fr="Search across courses, classes, settings, security, and workspace pages."
-                                        ar="Search across courses, classes, settings, security, and workspace pages."
+                                        en="Search across courses and classes."
+                                        fr="Search across courses and classes."
+                                        ar="Search across courses and classes."
                                     />
                                 </p>
                             </div>

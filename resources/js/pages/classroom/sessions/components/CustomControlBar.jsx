@@ -1,5 +1,4 @@
 import {
-    Hand,
     Maximize2,
     Mic,
     MicOff,
@@ -61,7 +60,6 @@ export default function CustomControlBar({
 }) {
     const isMuted = Boolean(currentParticipant?.is_muted);
     const isCameraOn = Boolean(currentParticipant?.is_camera_on);
-    const handRaised = Boolean(currentParticipant?.hand_raised);
     const isScreenSharing = Boolean(currentParticipant?.is_screen_sharing);
     const canShareScreen = Boolean(
         permissions?.can_share_screen && currentParticipant?.can_share_screen,
@@ -118,19 +116,6 @@ export default function CustomControlBar({
                     ) : (
                         <VideoOff className="size-5" />
                     )}
-                </ControlButton>
-
-                <ControlButton
-                    label={handRaised ? 'Lower hand' : 'Raise hand'}
-                    active={handRaised}
-                    disabled={disabled}
-                    onClick={() =>
-                        onUpdateParticipant({
-                            hand_raised: !handRaised,
-                        })
-                    }
-                >
-                    <Hand className="size-5" />
                 </ControlButton>
             </>
         ),

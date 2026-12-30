@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Central\Formation;
 use App\Models\Topic;
 use App\Services\Exercises\ExerciseClassEligibilityService;
 use Illuminate\Http\RedirectResponse;
@@ -112,7 +113,7 @@ class ExerciseController extends Controller
             'class_ids.*' => [
                 'integer',
                 'distinct',
-                Rule::exists('classes', 'id'),
+                Rule::exists(Formation::class, 'id'),
             ],
         ]);
 
@@ -239,7 +240,7 @@ class ExerciseController extends Controller
                 : null,
         ]);
 
-        $exercise->classes()->sync($data['class_ids'] ?? []);
+        $exercise->syncClasses($data['class_ids'] ?? []);
 
         return back()->with('success', 'Exercise saved successfully.');
     }
@@ -340,13 +341,7 @@ class ExerciseController extends Controller
     {
         $user = $request->user();
 
-        abort_unless(
-            $user
-                && $user->Roles()
-                    ->whereIn('role', ['admin', 'coach'])
-                    ->exists(),
-            403,
-        );
+        abort_unless($user?->hasAnyRole(['admin', 'super_admin', 'coach']), 403);
 
         return $user;
     }

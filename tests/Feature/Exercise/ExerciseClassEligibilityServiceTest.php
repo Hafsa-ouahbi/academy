@@ -1,7 +1,6 @@
 <?php
 
-use App\Models\Classes;
-use App\Models\Role;
+use App\Models\Central\Formation;
 use App\Models\User;
 use App\Services\Exercises\ExerciseClassEligibilityService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -9,40 +8,28 @@ use Illuminate\Support\Str;
 
 uses(RefreshDatabase::class);
 
-function eligibilityServiceRole(string $role): Role
-{
-    return Role::query()
-        ->where('role', $role)
-        ->first()
-        ?? Role::forceCreate([
-            'role' => $role,
-        ]);
-}
-
 function createEligibilityServiceUser(string $role): User
 {
-    $user = User::query()->create([
+    $user = centralUser([
         'name' => "Eligibility Service {$role}",
         'email' => 'eligibility-service-'
             . $role
             . '-'
             . Str::lower(Str::random(12))
             . '@example.test',
+        'role' => $role,
     ]);
 
-    $user->Roles()->attach(eligibilityServiceRole($role)->id);
 
     return $user;
 }
 
-function createEligibilityServiceClass(array $overrides = []): Classes
+function createEligibilityServiceClass(array $overrides = []): Formation
 {
-    return Classes::query()->create(array_merge([
-        'central_id' => random_int(100000, 999999),
+    return centralFormation(array_merge([
         'name' => 'Promo 6 - Coding 1',
         'promo' => 6,
-        'type' => 'coding',
-        'class' => 1,
+        'category' => 'coding',
         'start_time' => today()->subMonth()->toDateString(),
         'end_time' => today()->addMonth()->toDateString(),
     ], $overrides));
@@ -50,13 +37,9 @@ function createEligibilityServiceClass(array $overrides = []): Classes
 
 function assignEligibilityServiceCoachToClass(
     User $coach,
-    Classes $class,
+    Formation $class,
 ): void {
-    $coach->classes()->syncWithoutDetaching([
-        $class->id => [
-            'role_id' => eligibilityServiceRole('coach')->id,
-        ],
-    ]);
+    assignCentralCoach($coach, $class);
 }
 
 it('returns only the coach assigned classes from the highest running promo', function () {
@@ -70,15 +53,13 @@ it('returns only the coach assigned classes from the highest running promo', fun
     $assignedCurrentClass = createEligibilityServiceClass([
         'promo' => 6,
         'name' => 'Promo 6 - Coding 1',
-        'type' => 'coding',
-        'class' => 1,
+        'category' => 'coding',
     ]);
 
     $unassignedCurrentClass = createEligibilityServiceClass([
         'promo' => 6,
         'name' => 'Promo 6 - Media 1',
-        'type' => 'media',
-        'class' => 1,
+        'category' => 'media',
     ]);
 
     $futurePromoClass = createEligibilityServiceClass([
@@ -98,9 +79,9 @@ it('returns only the coach assigned classes from the highest running promo', fun
     expect($classes->pluck('id')->all())
         ->toBe([$assignedCurrentClass->id]);
 
-    expect($classes->first()->promo)->toBe(6)
+    expect($classes->first()->promo)->toBe('6')
         ->and($classes->first()->type)->toBe('coding')
-        ->and($classes->first()->class)->toBe(1);
+        ->and($classes->first()->class)->toBe('1');
 
     expect($classes->pluck('id')->all())
         ->not->toContain($olderPromoClass->id)
@@ -114,22 +95,19 @@ it('allows an admin to target every class from the highest running promo', funct
     $codingClass = createEligibilityServiceClass([
         'promo' => 6,
         'name' => 'Promo 6 - Coding 1',
-        'type' => 'coding',
-        'class' => 1,
+        'category' => 'coding',
     ]);
 
     $mediaClass = createEligibilityServiceClass([
         'promo' => 6,
         'name' => 'Promo 6 - Media 1',
-        'type' => 'media',
-        'class' => 1,
+        'category' => 'media',
     ]);
 
     createEligibilityServiceClass([
         'promo' => 5,
         'name' => 'Promo 5 - Coding 1',
-        'type' => 'coding',
-        'class' => 1,
+        'category' => 'coding',
     ]);
 
     $classes = app(ExerciseClassEligibilityService::class)
@@ -142,7 +120,7 @@ it('allows an admin to target every class from the highest running promo', funct
         ]);
 });
 
-it('ignores classes that are finished, not started, or missing an end date', function () {
+it('ignores classes that are finished or not started', function () {
     $admin = createEligibilityServiceUser('admin');
 
     createEligibilityServiceClass([
@@ -158,14 +136,36 @@ it('ignores classes that are finished, not started, or missing an end date', fun
         'end_time' => today()->addMonths(6)->toDateString(),
     ]);
 
-    createEligibilityServiceClass([
-        'promo' => 10,
-        'name' => 'Promo 10 - No End Date',
-        'end_time' => null,
-    ]);
-
     $classes = app(ExerciseClassEligibilityService::class)
         ->currentClassesFor($admin);
 
     expect($classes)->toBeEmpty();
+});
+
+it('treats a class without an end date as still running', function (?string $endTime) {
+    $coach = createEligibilityServiceUser('coach');
+
+    $class = createEligibilityServiceClass(['end_time' => $endTime]);
+    assignEligibilityServiceCoachToClass($coach, $class);
+
+    expect(app(ExerciseClassEligibilityService::class)->currentClassIdsFor($coach)->all())
+        ->toBe([$class->id]);
+})->with([null, '', 'NULL']);
+
+it('compares promos as numbers', function () {
+    $admin = createEligibilityServiceUser('admin');
+
+    createEligibilityServiceClass(['promo' => '9', 'name' => 'Promo 9 - Coding 1']);
+    $newest = createEligibilityServiceClass(['promo' => '10', 'name' => 'Promo 10 - Coding 1']);
+
+    expect(app(ExerciseClassEligibilityService::class)->currentClassIdsFor($admin)->all())
+        ->toBe([$newest->id]);
+});
+
+it('gives no class to a user who is neither an admin nor a coach', function () {
+    $student = createEligibilityServiceUser('student');
+
+    assignEligibilityServiceCoachToClass($student, createEligibilityServiceClass());
+
+    expect(app(ExerciseClassEligibilityService::class)->currentClassesFor($student))->toBeEmpty();
 });

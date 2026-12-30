@@ -14,21 +14,23 @@ uses(RefreshDatabase::class);
 
 function createExerciseAttemptFoundationUser(): User
 {
-    return User::query()->create([
+    return centralUser([
         'name' => 'Exercise Attempt Student',
         'email' => 'exercise-attempt-student-'
             . Str::lower(Str::random(12))
             . '@example.test',
+        'role' => 'student',
     ]);
 }
 
 function createExerciseAttemptFoundationExercise(): Exercise
 {
-    $coach = User::query()->create([
+    $coach = centralUser([
         'name' => 'Exercise Attempt Coach',
         'email' => 'exercise-attempt-coach-'
             . Str::lower(Str::random(12))
             . '@example.test',
+        'role' => 'coach',
     ]);
 
     $course = Course::query()->create([

@@ -33,14 +33,26 @@ class Exercise extends Model
             ->withTimestamps();
     }
 
-    public function classes(): BelongsToMany
+    /**
+     * Classes live in the central database, so only their ids are stored here.
+     */
+    public function classTargets(): HasMany
     {
-        return $this->belongsToMany(
-            Classes::class,
-            'exercise_classes',
-            'exercise_id',
-            'classes_id',
-        )->withTimestamps();
+        return $this->hasMany(ExerciseClass::class);
+    }
+
+    /**
+     * @param  array<int, int|string>  $classIds
+     */
+    public function syncClasses(array $classIds): void
+    {
+        $classIds = array_unique(array_map('intval', $classIds));
+
+        $this->classTargets()->whereNotIn('classes_id', $classIds)->delete();
+
+        foreach ($classIds as $classId) {
+            $this->classTargets()->firstOrCreate(['classes_id' => $classId]);
+        }
     }
 
     protected function casts(): array

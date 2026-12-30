@@ -2,7 +2,6 @@
 
 use App\Models\Concept;
 use App\Models\Course;
-use App\Models\Role;
 use App\Models\User;
 use App\Models\WeekPlan;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -12,14 +11,10 @@ uses(RefreshDatabase::class);
 
 function createUserWithRole(string $roleName): User
 {
-    $user = User::factory()->create([
+    return centralUser([
+        'role' => [$roleName],
         'email_verified_at' => now(),
     ]);
-    $role = Role::query()->where('role', $roleName)->first()
-        ?? Role::forceCreate(['role' => $roleName]);
-    $user->Roles()->attach($role->id);
-
-    return $user;
 }
 
 function createCourseWithConcepts(User $owner, int $count = 3): array

@@ -109,7 +109,7 @@ class StudentLessonController extends Controller
 
     private function userHasRole(User $user, string $role): bool
     {
-        return $user->Roles()->where('role', $role)->exists();
+        return $user->hasRole($role);
     }
 
     private function transformTopic(Topic $topic): array

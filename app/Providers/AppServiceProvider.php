@@ -7,6 +7,7 @@ use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Validation\Rules\Password;
+use Laravel\Fortify\Fortify;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -15,7 +16,8 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        // Users sign in through mylionsgeek, so the Fortify login pages are not used.
+        Fortify::ignoreRoutes();
     }
 
     /**
@@ -32,6 +34,9 @@ class AppServiceProvider extends ServiceProvider
     protected function configureDefaults(): void
     {
         Date::use(CarbonImmutable::class);
+
+        // A central user is read-only. Do not rehash its password on login.
+        config(['hashing.rehash_on_login' => false]);
 
         DB::prohibitDestructiveCommands(
             app()->isProduction(),

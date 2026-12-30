@@ -7,7 +7,7 @@ const Rolegard = ({ children, authorized = [], except = [] }) => {
     const userRoles = Array.isArray(auth?.user?.role) ? auth.user.role : [auth?.user?.role];
 
     // Admins can see everything regardless of the following checks
-    if (userRoles.includes('admin')) {
+    if (userRoles.includes('admin') || userRoles.includes('super_admin')) {
         return <>{children}</>;
     }
 

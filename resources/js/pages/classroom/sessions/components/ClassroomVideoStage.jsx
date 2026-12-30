@@ -9,6 +9,7 @@ export default function ClassroomVideoStage({
     session,
     jitsiAccess,
     streamEndedByStaff,
+    joinedElsewhere,
     currentParticipant,
     currentUser,
     participants,
@@ -54,6 +55,7 @@ export default function ClassroomVideoStage({
                 session={session}
                 jitsiAccess={jitsiAccess}
                 streamEndedByStaff={streamEndedByStaff}
+                joinedElsewhere={joinedElsewhere}
                 currentParticipant={currentParticipant}
                 currentUser={currentUser}
                 participants={participants}

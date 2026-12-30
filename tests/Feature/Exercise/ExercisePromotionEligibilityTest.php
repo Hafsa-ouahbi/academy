@@ -2,7 +2,6 @@
 
 use App\Models\Course;
 use App\Models\Promotion;
-use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
 
@@ -10,9 +9,10 @@ uses(RefreshDatabase::class);
 
 function createCourseForExercisePromotionEligibility(): Course
 {
-    $coach = User::query()->create([
+    $coach = centralUser([
         'name' => 'Exercise Promotion Coach',
         'email' => 'exercise-promotion-coach-'.Str::lower(Str::random(12)).'@example.test',
+        'role' => 'coach',
     ]);
 
     return Course::query()->create([

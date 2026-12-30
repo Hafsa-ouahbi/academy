@@ -78,7 +78,7 @@ class StudentLessonNoteController extends Controller
         $student = $request->user();
 
         abort_unless($student instanceof User, 403);
-        abort_unless($student->Roles()->where('role', 'student')->exists(), 403);
+        abort_unless($student->hasRole('student'), 403);
 
         return $student;
     }
