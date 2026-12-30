@@ -34,6 +34,8 @@ return new class extends Migration
         'classroom_recordings' => ['created_by', 'class_id'],
         'classroom_recording_progresses' => ['user_id'],
         'user_badges' => ['user_id'],
+        'exercise_attempts' => ['user_id'],
+        'exercise_classes' => ['classes_id'],
     ];
 
     public function up(): void

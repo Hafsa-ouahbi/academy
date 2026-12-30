@@ -36,6 +36,13 @@ return new class extends Migration
         'classroom_recordings' => 'created_by',
         'classroom_recording_progresses' => 'user_id',
         'user_badges' => 'user_id',
+        'exercise_attempts' => 'user_id',
+    ];
+
+    /** @var array<string, string> */
+    private array $classColumns = [
+        'classroom_recordings' => 'class_id',
+        'exercise_classes' => 'classes_id',
     ];
 
     public function up(): void
@@ -67,7 +74,12 @@ return new class extends Migration
                     $this->remapColumn($table, $column, 'users');
                 }
 
-                $this->remapColumn('classroom_recordings', 'class_id', 'classes');
+                $this->mergeDuplicateExerciseClasses();
+
+                foreach ($this->classColumns as $table => $column) {
+                    $this->remapColumn($table, $column, 'classes');
+                }
+
                 $this->updateClassroomSessions($sessions['updates']);
                 $this->remapQuizReviewers();
             });
@@ -112,25 +124,41 @@ return new class extends Migration
     private function unmappedReferences(): array
     {
         $problems = [];
-        $references = [
-            ...array_map(null, array_keys($this->userColumns), $this->userColumns, array_fill(0, count($this->userColumns), 'users')),
-            ['classroom_recordings', 'class_id', 'classes'],
-        ];
 
-        foreach ($references as [$table, $column, $parent]) {
-            $ids = DB::table($table)
-                ->leftJoin($parent.' as parent', 'parent.id', '=', "$table.$column")
-                ->whereNotNull("$table.$column")
-                ->whereNull('parent.central_id')
-                ->distinct()
-                ->pluck("$table.$column");
+        foreach (['users' => $this->userColumns, 'classes' => $this->classColumns] as $parent => $columns) {
+            foreach ($columns as $table => $column) {
+                $ids = DB::table($table)
+                    ->leftJoin($parent.' as parent', 'parent.id', '=', "$table.$column")
+                    ->whereNotNull("$table.$column")
+                    ->whereNull('parent.central_id')
+                    ->distinct()
+                    ->pluck("$table.$column");
 
-            if ($ids->isNotEmpty()) {
-                $problems[] = "$table.$column: no central id for local $parent ".$ids->take(20)->implode(', ');
+                if ($ids->isNotEmpty()) {
+                    $problems[] = "$table.$column: no central id for local $parent ".$ids->take(20)->implode(', ');
+                }
             }
         }
 
         return $problems;
+    }
+
+    /**
+     * Two local copies of one central class would give an exercise the same
+     * class twice, which the unique index refuses. One link is enough.
+     */
+    private function mergeDuplicateExerciseClasses(): void
+    {
+        $links = DB::table('exercise_classes')
+            ->join('classes', 'classes.id', '=', 'exercise_classes.classes_id')
+            ->orderBy('exercise_classes.id')
+            ->get(['exercise_classes.id', 'exercise_classes.exercise_id', 'classes.central_id']);
+
+        $kept = $links->unique(fn ($link) => $link->exercise_id.'-'.$link->central_id);
+
+        DB::table('exercise_classes')
+            ->whereIn('id', $links->pluck('id')->diff($kept->pluck('id'))->all())
+            ->delete();
     }
 
     private function remapColumn(string $table, string $column, string $parent): void

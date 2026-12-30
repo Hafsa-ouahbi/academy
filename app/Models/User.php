@@ -68,6 +68,11 @@ class User extends CentralUser implements PasskeyUser
         return $this->academyHasMany(ClassroomAttendance::class, 'user_id');
     }
 
+    public function exerciseAttempts(): HasMany
+    {
+        return $this->academyHasMany(ExerciseAttempt::class, 'user_id');
+    }
+
     public function badges(): BelongsToMany
     {
         return $this->academyBelongsToMany(Badge::class, 'user_badges', 'user_id', 'badge_id', 'badges')

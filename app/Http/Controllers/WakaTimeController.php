@@ -27,8 +27,7 @@ $end = Carbon::now()->format('Y-m-d');
 
 
 
-$response = Http::withoutVerifying()
-    ->withBasicAuth($key, '')
+$response = Http::withBasicAuth($key, '')
 ->get('https://wakatime.com/api/v1/users/current/summaries', [
         'start' => $start,
         'end' => $end,

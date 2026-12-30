@@ -181,3 +181,50 @@ test('a database that already switched to central ids is left alone', function (
 
     expect((int) DB::table('courses')->value('created_by'))->toBe(1);
 });
+
+test('exercise attempts and exercise classes follow the central ids', function () {
+    DB::table('users')->insert(['id' => 5, 'central_id' => 50, 'name' => 'Local 5', 'email' => 'local5@example.test', 'promo' => null]);
+    DB::table('classes')->insert([
+        ['id' => 5, 'central_id' => 50, 'name' => 'Class 5'],
+        ['id' => 6, 'central_id' => 50, 'name' => 'Second copy of class 5'],
+    ]);
+
+    Schema::disableForeignKeyConstraints();
+    remapInsert('exercise_attempts', 1, ['exercise_id' => 1, 'user_id' => 5]);
+    remapInsert('exercise_classes', 1, ['exercise_id' => 1, 'classes_id' => 5]);
+    remapInsert('exercise_classes', 2, ['exercise_id' => 1, 'classes_id' => 6]);
+    remapInsert('exercise_classes', 3, ['exercise_id' => 2, 'classes_id' => 6]);
+    Schema::enableForeignKeyConstraints();
+
+    remapMigrate(remapMigrations());
+
+    expect((int) DB::table('exercise_attempts')->value('user_id'))->toBe(50)
+        ->and(DB::table('exercise_classes')->orderBy('id')->get(['exercise_id', 'classes_id'])->map(fn ($link) => [(int) $link->exercise_id, (int) $link->classes_id])->all())
+        ->toBe([[1, 50], [2, 50]]);
+});
+
+test('exercise tables added after the switch accept central ids', function () {
+    remapMigrate(remapMigrations()->reject(fn (string $file) => str_contains($file, '_150000_')));
+
+    // Recreate the tables the way a database that switched earlier would get them.
+    $late = remapMigrations()->filter(fn (string $file) => preg_match('/exercise_(classes|attempts)_table/', $file) === 1);
+    Schema::drop('exercise_attempts');
+    Schema::drop('exercise_classes');
+    DB::table('migrations')->whereIn('migration', $late->map(fn (string $file) => basename($file, '.php')))->delete();
+
+    remapMigrate(remapMigrations());
+
+    $references = fn (string $table) => collect(Schema::getForeignKeys($table))->pluck('foreign_table')->all();
+    expect($references('exercise_attempts'))->toBe(['exercises'])
+        ->and($references('exercise_classes'))->toBe(['exercises']);
+
+    Schema::disableForeignKeyConstraints();
+    remapInsert('exercises', 1, ['topic_id' => 1]);
+    Schema::enableForeignKeyConstraints();
+
+    remapInsert('exercise_attempts', 1, ['exercise_id' => 1, 'user_id' => 999]);
+    remapInsert('exercise_classes', 1, ['exercise_id' => 1, 'classes_id' => 999]);
+
+    expect(DB::table('exercise_attempts')->count())->toBe(1)
+        ->and(DB::table('exercise_classes')->count())->toBe(1);
+});

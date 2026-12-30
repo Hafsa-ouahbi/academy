@@ -8,6 +8,7 @@ use App\Models\Quiz;
 use App\Models\Topic;
 use App\Models\TopicResource;
 use App\Models\User;
+use App\Services\Exercises\ExerciseClassEligibilityService;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
@@ -18,8 +19,11 @@ class ConceptBuilderController extends Controller
 {
     private const RESOURCE_UPLOAD_DIRECTORY = 'topic-resources';
 
-    public function edit(Request $request, Concept $concept)
-    {
+    public function edit(
+        Request $request,
+        Concept $concept,
+        ExerciseClassEligibilityService $classEligibility,
+    ) {
         $this->ensureCanManageConcept($request, $concept);
 
         $concept->load([
@@ -32,7 +36,19 @@ class ConceptBuilderController extends Controller
                     ->orderBy('order_index')])
                 ->withCount('questions')
                 ->latest(),
-            'topics.exercises',
+            'topics.exercises' => fn ($query) => $query
+                ->select([
+                    'id',
+                    'topic_id',
+                    'title',
+                    'difficulty',
+                    'xp_reward',
+                    'correction_engine',
+                    'exercise_type',
+                    'status',
+                    'order_index',
+                ])
+                ->orderBy('order_index'),
         ]);
 
         $conceptQuizzes = Quiz::query()
@@ -44,6 +60,17 @@ class ConceptBuilderController extends Controller
             ->withCount('questions')
             ->latest()
             ->get();
+
+        $publishableClasses = $classEligibility
+            ->currentClassesFor($request->user())
+            ->map(fn ($classItem) => [
+                'id' => $classItem->id,
+                'name' => $classItem->name,
+                'promo' => $classItem->promo,
+                'type' => $classItem->type,
+                'class' => $classItem->class,
+            ])
+            ->values();
 
         return Inertia::render('concepts/index', [
             'concept' => [
@@ -88,6 +115,7 @@ class ConceptBuilderController extends Controller
                     ];
                 })
                 ->values(),
+            'publishableClasses' => $publishableClasses,
         ]);
     }
 
@@ -346,6 +374,7 @@ class ConceptBuilderController extends Controller
             'status' => 'draft',
             'hasQuiz' => $topic->quizzes->isNotEmpty(),
             'hasExercise' => $topic->exercises->isNotEmpty(),
+            'exercises' => $topic->exercises->values(),
         ];
     }
 }

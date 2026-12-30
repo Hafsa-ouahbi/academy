@@ -92,3 +92,23 @@ function centralFormation(array $attributes = []): \App\Models\Central\Formation
 
     return \App\Models\Central\Formation::query()->findOrFail($id);
 }
+
+/** A central student belongs to one class, stored on the student. */
+function assignCentralStudent(\App\Models\User $student, \App\Models\Central\Formation $class): void
+{
+    \Illuminate\Support\Facades\DB::connection('central')->table('users')
+        ->where('id', $student->id)
+        ->update(['formation_id' => $class->id]);
+
+    $student->refresh();
+}
+
+/** A central class has one coach, stored on the class. */
+function assignCentralCoach(\App\Models\User $coach, \App\Models\Central\Formation $class): void
+{
+    \Illuminate\Support\Facades\DB::connection('central')->table('formations')
+        ->where('id', $class->id)
+        ->update(['user_id' => (string) $coach->id]);
+
+    $class->refresh();
+}

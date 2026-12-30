@@ -5,6 +5,7 @@ export default function TopicWorkspace({
     concept,
     topic,
     quizzes = [],
+    publishableClasses = [],
     onUpdateTopic,
 }) {
     if (!topic) {
@@ -32,6 +33,7 @@ export default function TopicWorkspace({
                         concept={concept}
                         topic={topic}
                         quizzes={quizzes}
+                        publishableClasses={publishableClasses}
                         onUpdateTopic={onUpdateTopic}
                     />
                 </div>
