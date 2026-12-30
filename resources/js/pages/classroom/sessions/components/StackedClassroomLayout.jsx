@@ -5,7 +5,6 @@ import ResourcesPanel from './ResourcesPanel';
 import ClassroomTabBar from './ClassroomTabBar';
 
 export default function StackedClassroomLayout({
-    videoStage,
     isTablet,
     isMobile,
     activeMobilePanel,
@@ -24,19 +23,29 @@ export default function StackedClassroomLayout({
     isModeratingParticipant,
     onModerateParticipant,
 }) {
-    const isChatOrResourcesPanelActive =
-        activeMobilePanel === 'chat' || activeMobilePanel === 'resources';
+    const showChat = Boolean(permissions?.can_send_message);
+    const showResources = Boolean(permissions?.can_upload_resource);
+    const panels = [
+        showChat && 'chat',
+        showResources && 'resources',
+        'participants',
+    ].filter(Boolean);
+    const showTabBar = panels.length > 1;
 
-    const isParticipantsPanelActive = activeMobilePanel === 'participants';
+    const isChatOrResourcesPanelActive =
+        (showChat && activeMobilePanel === 'chat') ||
+        (showResources && activeMobilePanel === 'resources');
+
+    const isParticipantsPanelActive =
+        !showTabBar || activeMobilePanel === 'participants';
 
     return (
-        <div className="flex min-w-0 flex-1 flex-col gap-4">
-            {videoStage}
-
+        <>
             {/* Tablet only: original in-flow tab bar, directly
                 above the active panel. */}
-            {isTablet && (
+            {isTablet && showTabBar && (
                 <ClassroomTabBar
+                    panels={panels}
                     activePanel={activeMobilePanel}
                     onTogglePanel={onToggleMobilePanel}
                     variant="inline"
@@ -98,13 +107,14 @@ export default function StackedClassroomLayout({
                 </div>
             )}
 
-            {isMobile && (
+            {isMobile && showTabBar && (
                 <ClassroomTabBar
+                    panels={panels}
                     activePanel={activeMobilePanel}
                     onTogglePanel={onToggleMobilePanel}
                     variant="fixed"
                 />
             )}
-        </div>
+        </>
     );
 }

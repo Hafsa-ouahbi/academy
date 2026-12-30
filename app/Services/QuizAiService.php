@@ -74,8 +74,7 @@ Rules:
 - Response must start with { and end with }.
 PROMPT;
 
-        $response = Http::withoutVerifying()
-            ->withHeaders([
+        $response = Http::withHeaders([
                 'Authorization' => 'Bearer ' . env('AI_API_KEY'),
                 'Content-Type' => 'application/json',
             ])
@@ -126,8 +125,7 @@ PROMPT;
 
     private function isWebDevelopmentTopic(string $topic): bool
     {
-        $response = Http::withoutVerifying()
-            ->withHeaders([
+        $response = Http::withHeaders([
                 'Authorization' => 'Bearer ' . env('AI_API_KEY'),
                 'Content-Type' => 'application/json',
             ])
@@ -169,8 +167,7 @@ PROMPT,
 
     public function generateFromPdf(string $pdfContent): array
     {
-        $response = Http::withoutVerifying()
-            ->withHeaders([
+        $response = Http::withHeaders([
                 'Authorization' => 'Bearer '.env('AI_API_KEY'),
                 'Content-Type' => 'application/json',
             ])

@@ -6,6 +6,9 @@ import LiveStreamBanner from './partials/LiveStreamBanner';
 
 export default function ClasseDetails({ courses = [] , data }) {
        const [selectedStudent, setSelectedStudent] = useState(null);
+    const canStartClassroom = data.permissions?.can_start_classroom === true;
+    const classIsLive = data.is_live === true;
+    const showLiveEntry = canStartClassroom || classIsLive;
     console.log(data);
     return (
         <AppLayout
@@ -21,7 +24,18 @@ export default function ClasseDetails({ courses = [] , data }) {
             {/* //^^ chabab  import your component here tawa7d maycodi hna  khdmo dakchi  fl partials then  importiwh   */}
 
             {/* live stram banner  */}
-  {!selectedStudent && <LiveStreamBanner classId={data.id} />}
+  {!selectedStudent && showLiveEntry && (
+    <LiveStreamBanner
+        classId={data.id}
+        actionLabel={classIsLive ? 'Join live session' : 'Start Live Session'}
+        description={
+            classIsLive
+                ? 'This class is live'
+                : 'Start and manage your live class session'
+        }
+        showLiveBadge={classIsLive}
+    />
+  )}
 <Tabs
     classId={data.id}
     students={data.students}

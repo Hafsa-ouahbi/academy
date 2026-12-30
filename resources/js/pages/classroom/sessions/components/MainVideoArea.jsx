@@ -1,11 +1,32 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { MicOff, MonitorPlay, UserRound } from 'lucide-react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { MonitorPlay } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 const JITSI_SCRIPT_ID = 'jitsi-external-api';
 const JITSI_SCRIPT_URL_KEY = '__ACADEMY_JITSI_SCRIPT_URL__';
+const HANGUP_TIMEOUT_MS = 2000;
 const JITSI_IFRAME_ALLOW =
     'camera; microphone; display-capture; fullscreen; autoplay; clipboard-write';
+
+// kMeet's default button order lists "recording" twice, which shows the button
+// twice. Naming it as a main button avoids that list. Jitsi picks the entry whose
+// length matches the available width, so one is needed for every size it uses.
+// The other names only fill the length: buttons not in toolbarButtons stay hidden.
+const FILLER_TOOLBAR_BUTTONS = [
+    'microphone',
+    'camera',
+    'desktop',
+    'chat',
+    'raisehand',
+    'reactions',
+    'participants-pane',
+    'tileview',
+    'invite',
+];
+const MAIN_TOOLBAR_BUTTONS = FILLER_TOOLBAR_BUTTONS.map((_, index) => [
+    'recording',
+    ...FILLER_TOOLBAR_BUTTONS.slice(0, index + 1),
+]);
 
 const jitsiScriptPromises = new Map();
 
@@ -80,15 +101,6 @@ function loadJitsiExternalApi(scriptUrl) {
     return jitsiScriptPromise;
 }
 
-function initials(name) {
-    return name
-        ?.split(' ')
-        .map((part) => part[0])
-        .join('')
-        .slice(0, 2)
-        .toUpperCase();
-}
-
 function applyJitsiIframePermissions(api) {
     const iframe = api.getIFrame?.();
 
@@ -104,53 +116,13 @@ function applyJitsiIframePermissions(api) {
     iframe.style.border = '0';
 }
 
-function VideoTile({ label, participant, isMain = false }) {
-    const isMuted = Boolean(participant?.is_muted);
-    const isOnline = participant?.is_online ?? true;
-
-    return (
-        <div
-            className={cn(
-                'relative overflow-hidden rounded-xl bg-neutral-900 ring-1 ring-white/10',
-                isMain ? 'min-h-[70px] flex-1' : 'aspect-video w-full',
-            )}
-        >
-            <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-gradient-to-br from-neutral-900 via-neutral-800 to-neutral-900 p-4 text-center">
-                <div className="flex size-14 items-center justify-center rounded-full bg-white/10">
-                    {participant?.user?.name ? (
-                        <span className="text-lg font-semibold text-white/80">
-                            {initials(participant.user.name)}
-                        </span>
-                    ) : (
-                        <UserRound className="size-7 text-white/50" />
-                    )}
-                </div>
-                {!isOnline && (
-                    <span className="text-xs text-white/40">Offline</span>
-                )}
-            </div>
-
-            <div className="absolute bottom-3 left-3 flex items-center gap-2">
-                <span className="rounded-md bg-black/60 px-2 py-1 text-xs font-medium text-white">
-                    {label}
-                </span>
-                {isMuted && (
-                    <span className="rounded-md bg-black/60 p-1 text-white">
-                        <MicOff className="size-3.5" />
-                    </span>
-                )}
-            </div>
-        </div>
-    );
-}
-
 export default function MainVideoArea({
     session,
     jitsiAccess,
     streamEndedByStaff = false,
+    joinedElsewhere = false,
     currentParticipant,
     currentUser,
-    participants = [],
     isFocusMode = false,
     isJoined = false,
     canJoin = false,
@@ -166,7 +138,6 @@ export default function MainVideoArea({
     const jitsiDomain = jitsiAccess?.domain;
     const jitsiScriptUrl = jitsiAccess?.script_url;
     const jitsiRoomName = jitsiAccess?.room_name ?? session?.jitsi_room_name;
-    const roomName = jitsiRoomName ?? 'Pending room';
     const displayName =
         jitsiAccess?.display_name ??
         currentParticipant?.user?.name ??
@@ -177,16 +148,14 @@ export default function MainVideoArea({
     const displayNameRef = useRef(displayName);
     const subjectRef = useRef(subject);
     const currentParticipantRef = useRef(currentParticipant);
+    // Read once when the call opens: resizing the window must not restart it.
+    const showNativeRecordingControlRef = useRef(showNativeRecordingControl);
     const onJitsiApiReadyRef = useRef(onJitsiApiReady);
     const onJitsiApiDisposedRef = useRef(onJitsiApiDisposed);
     const onJitsiMediaStateChangeRef = useRef(onJitsiMediaStateChange);
-    const filmstripHiddenRef = useRef(false);
-    const filmstripHideTimeoutRef = useRef(null);
     const [jitsiStatus, setJitsiStatus] = useState('idle');
     const [jitsiError, setJitsiError] = useState(null);
 
-    const hostParticipant =
-        participants.find((item) => item.role === 'host') ?? participants[0];
     const canStartRoom = Boolean(
         jitsiAccess?.can_start_room || jitsiAccess?.is_host,
     );
@@ -196,31 +165,16 @@ export default function MainVideoArea({
     const shouldMountJitsi =
         !streamEndedByStaff && isJoined && (canStartRoom || hostIsOnline);
     const isWaitingForTeacher = isJoined && !canStartRoom && !hostIsOnline;
-    const showJoinButton = !streamEndedByStaff && !isJoined && canJoin;
-    const nativeToolbarButtons = useMemo(
-        () => (showNativeRecordingControl ? ['recording'] : []),
-        [showNativeRecordingControl],
-    );
+    const showJoinButton = !isJoined && canJoin;
+    const requiresToken = Boolean(jitsiAccess?.auth_enabled);
     const hasValidJitsiConfig = Boolean(
-        jitsiDomain && jitsiScriptUrl && jitsiRoomName,
+        jitsiDomain &&
+            jitsiScriptUrl &&
+            jitsiRoomName &&
+            (!requiresToken || jitsiAccess?.jwt),
     );
-
-    const sidebarParticipants = participants
-        .filter((item) => item.id !== hostParticipant?.id)
-        .slice(0, 3);
-
-    while (sidebarParticipants.length < 3) {
-        sidebarParticipants.push(null);
-    }
 
     const disposeJitsi = useCallback(() => {
-        if (typeof window !== 'undefined') {
-            window.clearTimeout(filmstripHideTimeoutRef.current);
-        }
-
-        filmstripHideTimeoutRef.current = null;
-        filmstripHiddenRef.current = false;
-
         const api = jitsiApiRef.current;
 
         if (!api) {
@@ -230,23 +184,53 @@ export default function MainVideoArea({
         jitsiApiRef.current = null;
         onJitsiApiDisposedRef.current?.();
 
+        // Removing the iframe straight after "hangup" cuts the goodbye message,
+        // and the others keep seeing a ghost of this person. Hide it, then
+        // remove it once Jitsi confirms (or after a short wait).
+        const iframe = api.getIFrame?.();
+
+        if (iframe) {
+            iframe.style.display = 'none';
+
+            // When the whole page is going away, move the iframe out of it so
+            // the goodbye can still be sent. moveBefore keeps it running, unlike
+            // appendChild. Browsers without it drop the call when it times out.
+            if (iframe.isConnected && document.body.moveBefore) {
+                document.body.moveBefore(iframe, null);
+            }
+        }
+
+        const removeCall = () => {
+            window.clearTimeout(timeoutId);
+
+            try {
+                api.dispose();
+            } catch {
+                // Already removed together with the page.
+            }
+        };
+        const timeoutId = window.setTimeout(removeCall, HANGUP_TIMEOUT_MS);
+
+        api.addListener?.('videoConferenceLeft', () =>
+            window.setTimeout(removeCall),
+        );
+
         try {
             api.executeCommand?.('hangup');
         } catch {
-            // Dispose still needs to run if Jitsi cannot process hangup.
-        }
-
-        try {
-            api.dispose();
-        } catch {
-            // Cleanup is best-effort during leave/unmount races.
+            removeCall();
         }
     }, []);
+
+    // A layout effect cleans up before React removes the page from the DOM; a
+    // normal effect would run when the iframe is already gone.
+    useLayoutEffect(() => disposeJitsi, [disposeJitsi]);
 
     useEffect(() => {
         displayNameRef.current = displayName;
         subjectRef.current = subject;
         currentParticipantRef.current = currentParticipant;
+        showNativeRecordingControlRef.current = showNativeRecordingControl;
         onJitsiApiReadyRef.current = onJitsiApiReady;
         onJitsiApiDisposedRef.current = onJitsiApiDisposed;
         onJitsiMediaStateChangeRef.current = onJitsiMediaStateChange;
@@ -256,6 +240,7 @@ export default function MainVideoArea({
         onJitsiApiDisposed,
         onJitsiApiReady,
         onJitsiMediaStateChange,
+        showNativeRecordingControl,
         subject,
     ]);
 
@@ -301,6 +286,8 @@ export default function MainVideoArea({
                     return;
                 }
 
+                const nativeToolbarButtons =
+                    showNativeRecordingControlRef.current ? ['recording'] : [];
                 const apiOptions = {
                     roomName: jitsiRoomName,
                     parentNode: jitsiContainerRef.current,
@@ -317,6 +304,10 @@ export default function MainVideoArea({
                         disableDeepLinking: true,
                         disableInviteFunctions: true,
                         hideConferenceSubject: true,
+                        startWithTileView: true,
+                        filmstrip: {
+                            disabled: true,
+                        },
                         startWithAudioMuted: Boolean(
                             currentParticipantRef.current?.is_muted,
                         ),
@@ -326,6 +317,7 @@ export default function MainVideoArea({
                                 ? true
                                 : !currentParticipantRef.current.is_camera_on,
                         toolbarButtons: nativeToolbarButtons,
+                        mainToolbarButtons: MAIN_TOOLBAR_BUTTONS,
                     },
                     interfaceConfigOverwrite: {
                         TOOLBAR_BUTTONS: nativeToolbarButtons,
@@ -342,7 +334,6 @@ export default function MainVideoArea({
                 );
 
                 jitsiApiRef.current = api;
-                filmstripHiddenRef.current = false;
                 applyJitsiIframePermissions(api);
                 setJitsiStatus('ready');
                 onJitsiApiReadyRef.current?.(api);
@@ -369,19 +360,24 @@ export default function MainVideoArea({
                     api.executeCommand?.('displayName', displayNameRef.current);
                     api.executeCommand?.('subject', subjectRef.current);
 
-                    window.clearTimeout(filmstripHideTimeoutRef.current);
-                    filmstripHideTimeoutRef.current = window.setTimeout(() => {
-                        if (
-                            cancelled ||
-                            filmstripHiddenRef.current ||
-                            jitsiApiRef.current !== api
-                        ) {
-                            return;
-                        }
+                    // The browser may have refused a device, so read the real
+                    // state instead of trusting what was requested.
+                    Promise.all([api.isAudioMuted?.(), api.isVideoMuted?.()])
+                        .then(([isAudioMuted, isVideoMuted]) => {
+                            if (jitsiApiRef.current !== api) {
+                                return;
+                            }
 
-                        api.executeCommand?.('toggleFilmStrip');
-                        filmstripHiddenRef.current = true;
-                    }, 200);
+                            onJitsiMediaStateChangeRef.current?.({
+                                ...(typeof isAudioMuted === 'boolean' && {
+                                    isAudioMuted,
+                                }),
+                                ...(typeof isVideoMuted === 'boolean' && {
+                                    isVideoMuted,
+                                }),
+                            });
+                        })
+                        .catch(() => undefined);
                 });
                 addJitsiListener('videoMuteStatusChanged', ({ muted }) => {
                     onJitsiMediaStateChangeRef.current?.({
@@ -417,7 +413,6 @@ export default function MainVideoArea({
         disposeJitsi,
         hasValidJitsiConfig,
         jitsiAccess?.jwt,
-        nativeToolbarButtons,
         jitsiDomain,
         jitsiRoomName,
         jitsiScriptUrl,
@@ -449,7 +444,7 @@ export default function MainVideoArea({
                             {subject}
                         </h2>
                         <p className="truncate text-xs text-white/60">
-                            Room: {roomName} - {displayName}
+                            {displayName}
                         </p>
                     </div>
                 </div>
@@ -457,35 +452,10 @@ export default function MainVideoArea({
 
             <div
                 className={cn(
-                    'relative flex min-h-0 flex-1 flex-col gap-3 lg:flex-row',
+                    'relative min-h-0 flex-1',
                     isFocusMode ? 'p-0' : 'p-3',
                 )}
             >
-                <div className="flex min-h-0 flex-1 flex-col">
-                    <VideoTile
-                        label={
-                            hostParticipant?.user?.name
-                                ? `${hostParticipant.user.name} - Teacher`
-                                : 'Teacher'
-                        }
-                        participant={hostParticipant}
-                        isMain
-                    />
-                </div>
-
-                <div className="flex w-full shrink-0 flex-row gap-3 lg:w-[220px] lg:flex-col">
-                    {sidebarParticipants.map((participant, index) => (
-                        <VideoTile
-                            key={participant?.id ?? `placeholder-${index}`}
-                            label={
-                                participant?.user?.name ??
-                                `Participant ${index + 1}`
-                            }
-                            participant={participant}
-                        />
-                    ))}
-                </div>
-
                 <div
                     id="jitsi-container"
                     ref={jitsiContainerRef}
@@ -493,7 +463,7 @@ export default function MainVideoArea({
                         'absolute overflow-hidden bg-black shadow-2xl',
                         isFocusMode
                             ? 'inset-0 rounded-none border-0'
-                            : 'inset-3 rounded-xl border border-white/10',
+                            : 'inset-0 rounded-xl border border-white/10',
                     )}
                     aria-label="Jitsi classroom video"
                 >
@@ -504,7 +474,9 @@ export default function MainVideoArea({
                                     <MonitorPlay className="size-8 text-white/70" />
                                 </div>
                                 <p className="text-base font-semibold text-white">
-                                    {streamEndedByStaff
+                                    {joinedElsewhere
+                                        ? 'You joined from another page'
+                                        : streamEndedByStaff
                                         ? 'The coach has left the stream'
                                         : showJoinButton
                                         ? 'Ready to join'
@@ -515,7 +487,9 @@ export default function MainVideoArea({
                                           : 'Loading Jitsi video'}
                                 </p>
                                 <p className="mt-2 text-sm leading-6 text-white/60">
-                                    {streamEndedByStaff
+                                    {joinedElsewhere
+                                        ? 'You opened this class in another tab or device, so this page left the call. Join here to move back.'
+                                        : streamEndedByStaff
                                         ? 'This classroom stream has ended because the coach or admin left the room.'
                                         : showJoinButton
                                         ? 'Join the session to start the classroom stream.'

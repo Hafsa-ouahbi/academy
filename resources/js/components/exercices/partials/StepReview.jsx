@@ -106,7 +106,11 @@ export default function StepReview({
             ? `${classItem.type.charAt(0).toUpperCase()}${classItem.type.slice(1)}`
             : 'Class';
 
-        return `Promo ${classItem.promo} · ${formattedType} ${classItem.class}`;
+        const label = classItem.class
+            ? `${formattedType} ${classItem.class}`
+            : classItem.name;
+
+        return `Promo ${classItem.promo} · ${label}`;
     };
 
     const selectedClasses = publishableClasses.filter((classItem) =>

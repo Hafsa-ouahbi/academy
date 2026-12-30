@@ -1,10 +1,9 @@
 <?php
 
-use App\Models\Classes;
+use App\Models\Central\Formation;
 use App\Models\Concept;
 use App\Models\Course;
 use App\Models\Exercise;
-use App\Models\Role;
 use App\Models\Topic;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -12,40 +11,28 @@ use Illuminate\Support\Str;
 
 uses(RefreshDatabase::class);
 
-function studentExerciseEndpointRole(string $role): Role
-{
-    return Role::query()
-        ->where('role', $role)
-        ->first()
-        ?? Role::forceCreate([
-            'role' => $role,
-        ]);
-}
-
 function createStudentExerciseEndpointUser(string $role = 'student'): User
 {
-    $user = User::query()->create([
+    $user = centralUser([
         'name' => "Student Exercise Endpoint {$role}",
         'email' => 'student-exercise-endpoint-'
             . $role
             . '-'
             . Str::lower(Str::random(12))
             . '@example.test',
+        'role' => $role,
     ]);
 
-    $user->Roles()->attach(studentExerciseEndpointRole($role)->id);
 
     return $user;
 }
 
-function createStudentExerciseEndpointClass(int $classNumber): Classes
+function createStudentExerciseEndpointClass(int $classNumber): Formation
 {
-    return Classes::query()->create([
-        'central_id' => random_int(100000, 999999),
+    return centralFormation([
         'name' => "Promo 6 - Coding {$classNumber}",
         'promo' => 6,
-        'type' => 'coding',
-        'class' => $classNumber,
+        'category' => 'coding',
         'start_time' => today()->subMonth()->toDateString(),
         'end_time' => today()->addMonth()->toDateString(),
     ]);
@@ -53,22 +40,19 @@ function createStudentExerciseEndpointClass(int $classNumber): Classes
 
 function assignStudentExerciseEndpointStudentToClass(
     User $student,
-    Classes $class,
+    Formation $class,
 ): void {
-    $student->classes()->syncWithoutDetaching([
-        $class->id => [
-            'role_id' => studentExerciseEndpointRole('student')->id,
-        ],
-    ]);
+    assignCentralStudent($student, $class);
 }
 
 function createStudentExerciseEndpointTopic(): Topic
 {
-    $coach = User::query()->create([
+    $coach = centralUser([
         'name' => 'Student Exercise Endpoint Coach',
         'email' => 'student-exercise-endpoint-coach-'
             . Str::lower(Str::random(12))
             . '@example.test',
+        'role' => 'coach',
     ]);
 
     $course = Course::query()->create([
@@ -132,9 +116,9 @@ it('returns only visible student exercises without private correction rules', fu
     $otherClassExercise = createStudentExerciseEndpointExercise($topic, 2);
     $draftExercise = createStudentExerciseEndpointExercise($topic, 3, 'draft');
 
-    $visibleExercise->classes()->attach($studentClass->id);
-    $otherClassExercise->classes()->attach($otherClass->id);
-    $draftExercise->classes()->attach($studentClass->id);
+    $visibleExercise->syncClasses([$studentClass->id]);
+    $otherClassExercise->syncClasses([$otherClass->id]);
+    $draftExercise->syncClasses([$studentClass->id]);
 
     $response = $this
         ->actingAs($student)
@@ -202,7 +186,7 @@ it('returns one visible student exercise without private correction rules', func
 
     $exercise = createStudentExerciseEndpointExercise($topic, 1);
 
-    $exercise->classes()->attach($studentClass->id);
+    $exercise->syncClasses([$studentClass->id]);
 
     $response = $this
         ->actingAs($student)
@@ -235,8 +219,8 @@ it('returns not found for exercises outside the student classes or draft exercis
     $otherClassExercise = createStudentExerciseEndpointExercise($topic, 1);
     $draftExercise = createStudentExerciseEndpointExercise($topic, 2, 'draft');
 
-    $otherClassExercise->classes()->attach($otherClass->id);
-    $draftExercise->classes()->attach($studentClass->id);
+    $otherClassExercise->syncClasses([$otherClass->id]);
+    $draftExercise->syncClasses([$studentClass->id]);
 
     $this
         ->actingAs($student)

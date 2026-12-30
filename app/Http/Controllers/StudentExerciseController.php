@@ -49,13 +49,7 @@ class StudentExerciseController extends Controller
     {
         $student = $request->user();
 
-        abort_unless(
-            $student
-            && $student->Roles()
-                ->where('role', 'student')
-                ->exists(),
-            403,
-        );
+        abort_unless($student?->hasRole('student'), 403);
 
         return $student;
     }

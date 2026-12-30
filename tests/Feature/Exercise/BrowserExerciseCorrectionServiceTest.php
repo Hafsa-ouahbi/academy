@@ -5,7 +5,6 @@ use App\Models\Course;
 use App\Models\Exercise;
 use App\Models\ExerciseAttempt;
 use App\Models\Topic;
-use App\Models\User;
 use App\Services\Exercises\BrowserExerciseCorrectionService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
@@ -16,11 +15,12 @@ function createBrowserCorrectionExercise(
     array $checks,
     int $passingScore = 70,
 ): Exercise {
-    $coach = User::query()->create([
+    $coach = centralUser([
         'name' => 'Browser Correction Coach',
         'email' => 'browser-correction-coach-'
             . Str::lower(Str::random(12))
             . '@example.test',
+        'role' => 'coach',
     ]);
 
     $course = Course::query()->create([
@@ -65,11 +65,12 @@ function createBrowserCorrectionAttempt(
     Exercise $exercise,
     array $sourceCode,
 ): ExerciseAttempt {
-    $student = User::query()->create([
+    $student = centralUser([
         'name' => 'Browser Correction Student',
         'email' => 'browser-correction-student-'
             . Str::lower(Str::random(12))
             . '@example.test',
+        'role' => 'student',
     ]);
 
     return ExerciseAttempt::query()->create([

@@ -1,28 +1,21 @@
 import { BookOpen, User, Users } from 'lucide-react';
 import { TransText } from '@/components/TransText';
 
-const Cards = ({ img, promo, classNum, formation, date, coach, studentsNum, ...props }) => {
+const Cards = ({ img, promo, formation, date, coach, studentsNum, name, ...props }) => {
     const normalizedFormation = String(formation ?? 'class').trim().toLowerCase();
     const formationLabel = normalizedFormation.charAt(0).toUpperCase() + normalizedFormation.slice(1);
-    const cardTitle = `Promo ${promo} - ${formationLabel} ${classNum}`;
+    const cardTitle = `${name} - P${promo}`;
     const isMedia = normalizedFormation === 'media';
-    const logoSrc = '/assets/images/logolionsgeek.png';
 
     return (
         <article className="group relative overflow-hidden rounded-2xl border border-border bg-card p-5 shadow-sm transition-all duration-300 hover:-translate-y-1 hover:border-alpha/45 hover:shadow-[0_14px_30px_rgba(0,0,0,0.10)] dark:hover:shadow-[0_14px_30px_rgba(255,200,1,0.035)]">
             <div className="absolute inset-x-0 top-0 h-0.5 bg-alpha/70" />
             <div
                 className={`absolute -right-24 top-1/2 size-52 -translate-y-1/2 rounded-full blur-3xl transition-transform duration-500 group-hover:scale-105 ${
-                    isMedia ? 'bg-sky-400/10' : 'bg-alpha/12'
+                    isMedia ? 'bg-pink-400/10' : 'bg-green-400/10'
                 }`}
             />
             <div className="pointer-events-none absolute bottom-0 right-0 top-0 w-40 bg-gradient-to-l from-alpha/8 via-alpha/4 to-transparent dark:from-alpha/10 dark:via-alpha/4" />
-            <img
-                src={logoSrc}
-                alt=""
-                aria-hidden="true"
-                className="pointer-events-none absolute -right-10 top-1/2 size-40 -translate-y-1/2 rounded-full object-contain opacity-[0.18] blur-[0.6px] saturate-75 transition-all duration-300 group-hover:-right-8 group-hover:opacity-[0.24] dark:opacity-[0.16] dark:group-hover:opacity-[0.22]"
-            />
 
             <div className="relative flex items-start justify-between gap-4">
                 <div className="flex min-w-0 max-w-[calc(100%-5rem)] items-start gap-3">

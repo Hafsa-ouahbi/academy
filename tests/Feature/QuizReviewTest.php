@@ -4,22 +4,16 @@ use App\Models\Concept;
 use App\Models\Course;
 use App\Models\Quiz;
 use App\Models\QuizQuestion;
-use App\Models\Role;
 use App\Models\Topic;
-use App\Models\User;
-use Illuminate\Support\Str;
 
 uses(\Illuminate\Foundation\Testing\RefreshDatabase::class);
 
 test('coach can re-save a review for an already approved ai quiz', function () {
-    $user = User::create([
+    $user = centralUser([
         'name' => 'Coach User',
         'email' => 'coach@example.com',
-        'password' => bcrypt('password'),
-        'remember_token' => Str::random(10),
+        'role' => ['coach'],
     ]);
-    $role = Role::forceCreate(['role' => 'coach']);
-    $user->Roles()->attach($role->id);
 
     $course = Course::create([
         'created_by' => $user->id,
@@ -87,14 +81,11 @@ test('coach can re-save a review for an already approved ai quiz', function () {
 });
 
 test('coach can persist reordered questions when saving a review', function () {
-    $user = User::create([
+    $user = centralUser([
         'name' => 'Coach User',
         'email' => 'coach-order@example.com',
-        'password' => bcrypt('password'),
-        'remember_token' => Str::random(10),
+        'role' => ['coach'],
     ]);
-    $role = Role::forceCreate(['role' => 'coach']);
-    $user->Roles()->attach($role->id);
 
     $course = Course::create([
         'created_by' => $user->id,

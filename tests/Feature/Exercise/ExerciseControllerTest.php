@@ -1,10 +1,9 @@
 <?php
 
-use App\Models\Classes;
+use App\Models\Central\Formation;
 use App\Models\Concept;
 use App\Models\Course;
 use App\Models\Exercise;
-use App\Models\Role;
 use App\Models\Topic;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -12,28 +11,18 @@ use Illuminate\Support\Str;
 
 uses(RefreshDatabase::class);
 
-function exerciseControllerRole(string $role): Role
-{
-    return Role::query()
-        ->where('role', $role)
-        ->first()
-        ?? Role::forceCreate([
-            'role' => $role,
-        ]);
-}
-
 function createExerciseControllerUser(string $role = 'coach'): User
 {
-    $user = User::query()->create([
+    $user = centralUser([
         'name' => "Exercise Controller {$role}",
         'email' => 'exercise-controller-'
             . $role
             . '-'
             . Str::lower(Str::random(12))
             . '@example.test',
+        'role' => $role,
     ]);
 
-    $user->Roles()->attach(exerciseControllerRole($role)->id);
 
     return $user;
 }
@@ -72,13 +61,11 @@ function createExerciseControllerClass(
     int $classNumber = 1,
     ?string $startTime = null,
     ?string $endTime = null,
-): Classes {
-    return Classes::query()->create([
-        'central_id' => random_int(100000, 999999),
+): Formation {
+    return centralFormation([
         'name' => "Promo {$promo} - {$type} {$classNumber}",
         'promo' => $promo,
-        'type' => $type,
-        'class' => $classNumber,
+        'category' => $type,
         'start_time' => $startTime ?? today()->subMonth()->toDateString(),
         'end_time' => $endTime ?? today()->addMonth()->toDateString(),
     ]);
@@ -86,13 +73,9 @@ function createExerciseControllerClass(
 
 function assignExerciseControllerCoachToClass(
     User $coach,
-    Classes $class,
+    Formation $class,
 ): void {
-    $coach->classes()->syncWithoutDetaching([
-        $class->id => [
-            'role_id' => exerciseControllerRole('coach')->id,
-        ],
-    ]);
+    assignCentralCoach($coach, $class);
 }
 
 function validExercisePayload(array $overrides = []): array
@@ -170,7 +153,7 @@ it('allows a course owner to publish an exercise for an assigned current class',
         ->and($exercise->status)->toBe('published')
         ->and($exercise->published_at)->not->toBeNull()
         ->and($exercise->passing_score)->toBe(70)
-        ->and($exercise->classes->pluck('id')->all())
+        ->and($exercise->classTargets->pluck('classes_id')->all())
         ->toBe([$class->id]);
 
 

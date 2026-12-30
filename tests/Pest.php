@@ -44,7 +44,71 @@ expect()->extend('toBeOne', function () {
 |
 */
 
-function something()
+function centralUser(array $attributes = []): \App\Models\User
 {
-    // ..
+    $role = $attributes['role'] ?? ['student'];
+    unset($attributes['role']);
+
+    if (is_string($role)) {
+        $role = array_values(array_filter(array_map('trim', explode(',', $role))));
+    }
+
+    $id = $attributes['id'] ?? null;
+    unset($attributes['id']);
+
+    $row = array_merge([
+        'name' => 'Test User',
+        'email' => 'user-'.uniqid('', true).'@example.test',
+        'password' => \Illuminate\Support\Facades\Hash::make('password'),
+        'status' => 'active',
+        'image' => 'pdp.png',
+        'email_verified_at' => now(),
+        'created_at' => now(),
+        'updated_at' => now(),
+    ], $attributes, [
+        'role' => json_encode(array_values($role)),
+    ]);
+
+    if ($id !== null) {
+        $row['id'] = $id;
+    }
+
+    $newId = \Illuminate\Support\Facades\DB::connection('central')->table('users')->insertGetId($row);
+
+    return \App\Models\User::query()->findOrFail($newId);
+}
+
+function centralFormation(array $attributes = []): \App\Models\Central\Formation
+{
+    $id = \Illuminate\Support\Facades\DB::connection('central')->table('formations')->insertGetId(array_merge([
+        'name' => 'Web 1',
+        'category' => 'Web',
+        'promo' => '2026',
+        'user_id' => null,
+        'is_active' => 1,
+        'created_at' => now(),
+        'updated_at' => now(),
+    ], $attributes));
+
+    return \App\Models\Central\Formation::query()->findOrFail($id);
+}
+
+/** A central student belongs to one class, stored on the student. */
+function assignCentralStudent(\App\Models\User $student, \App\Models\Central\Formation $class): void
+{
+    \Illuminate\Support\Facades\DB::connection('central')->table('users')
+        ->where('id', $student->id)
+        ->update(['formation_id' => $class->id]);
+
+    $student->refresh();
+}
+
+/** A central class has one coach, stored on the class. */
+function assignCentralCoach(\App\Models\User $coach, \App\Models\Central\Formation $class): void
+{
+    \Illuminate\Support\Facades\DB::connection('central')->table('formations')
+        ->where('id', $class->id)
+        ->update(['user_id' => (string) $coach->id]);
+
+    $class->refresh();
 }

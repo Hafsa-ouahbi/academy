@@ -347,7 +347,7 @@ class ConceptBuilderController extends Controller
 
     private function userHasAnyRole(User $user, array $allowedRoles): bool
     {
-        return $user->Roles()->whereIn('role', $allowedRoles)->exists();
+        return $user->hasAnyRole($allowedRoles);
     }
 
     private function transformTopic(Topic $topic): array

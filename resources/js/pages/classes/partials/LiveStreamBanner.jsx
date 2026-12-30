@@ -12,6 +12,7 @@ export default function LiveStreamBanner({
     classId,
     description = 'Start and manage your live class session',
     href,
+    showLiveBadge = false,
     title = 'Live Streaming',
 }) {
     const sessionHref = href ?? (classId ? `/classroom/sessions/${classId}` : '#');
@@ -54,16 +55,18 @@ export default function LiveStreamBanner({
                 {/* CTA button */}
                 <Link
                     href={sessionHref}
-                    aria-label="Start Live Session"
+                    aria-label={actionLabel}
                     className="inline-flex w-fit items-center gap-2 rounded-xl bg-gradient-to-r from-[#FFD026] to-[#FFC400] px-6 py-3 text-sm font-bold text-[#102033] shadow-md shadow-yellow-500/20 transition-all duration-300 hover:-translate-y-0.5 hover:shadow-lg hover:shadow-yellow-500/30"
                 >
                     <Play className="h-4 w-4 fill-[#102033]" />
                     <span>{actionLabel}</span>
 
-                    <span className="ml-2 flex items-center gap-1 rounded-md bg-white/55 px-2 py-0.5 text-[10px] font-black uppercase tracking-wide text-red-600">
-                        <span className="h-1.5 w-1.5 rounded-full bg-red-500" />
-                        LIVE
-                    </span>
+                    {showLiveBadge && (
+                        <span className="ml-2 flex items-center gap-1 rounded-md bg-white/55 px-2 py-0.5 text-[10px] font-black uppercase tracking-wide text-red-600">
+                            <span className="h-1.5 w-1.5 rounded-full bg-red-500" />
+                            LIVE
+                        </span>
+                    )}
                 </Link>
 
 

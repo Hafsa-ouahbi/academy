@@ -2,10 +2,7 @@ import { Link, usePage } from '@inertiajs/react';
 import {
     BookOpen,
     ChevronRight,
-    FileQuestion,
     LayoutDashboard,
-    Settings,
-    ShieldCheck,
     UsersRound,
     Video,
 } from 'lucide-react';
@@ -23,9 +20,6 @@ import { cn, toUrl } from '@/lib/utils';
 import { index as classesIndex } from '@/actions/App/Http/Controllers/ClassController';
 import { dashboard as dashboardIndex } from '@/routes';
 import { index as coursesIndex } from '@/routes/courses';
-import { index as quizesIndex } from '@/routes/quizes';
-import { edit as profileEdit } from '@/routes/profile';
-import { edit as securityEdit } from '@/routes/security';
 
 const logoSrc = '/assets/images/logolionsgeek.png';
 
@@ -53,22 +47,6 @@ const navigationSections = [
                 title: <TransText en="Recordings" fr="Recordings" ar="Recordings" />,
                 href: '/recordings',
                 icon: Video,
-            },
-        ],
-    },
-    {
-        key: 'workspace',
-        label: <TransText en="Workspace" fr="Workspace" ar="Workspace" />,
-        items: [
-            {
-                title: <TransText en="Settings" fr="Settings" ar="Settings" />,
-                href: profileEdit(),
-                icon: Settings,
-            },
-            {
-                title: <TransText en="Security" fr="Security" ar="Security" />,
-                href: securityEdit(),
-                icon: ShieldCheck,
             },
         ],
     },
